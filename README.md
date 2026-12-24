@@ -29,6 +29,12 @@ Sales outlook suggestions, importing old Excel sheets, reading replies from the 
 - A period that is still running is compared with the same days of the earlier one: 1 to 24 December against 1 to 24 November, never against the whole month.
 - The price is copied onto the order when it is taken, so a later price change does not alter old reports.
 
+## How the data is kept
+
+Every change is saved twice on the device: in localStorage, which is quick, and in IndexedDB, which confirms that the data was written. Both copies carry a time stamp that only goes up. The page opens the newest copy and repairs the other one.
+
+This is there because a browser can lose the quick copy without saying so. With Chrome 159 on Linux and the page opened as a file, it did so in 44 of 360 tries, and the second copy had the order every time. From a web address it never happened.
+
 ## Online copy
 
 https://tso-sales-tracker.netlify.app/
@@ -75,7 +81,7 @@ python -m pytest
 | Give correct totals for every period | `test_report_totals_match_a_separate_calculation` (works every total out again in Python) |
 | Compare like with like | `test_periods_are_compared_like_with_like` |
 | Show the same numbers on screen and in Excel | `test_excel_file_holds_the_same_tables_as_the_screen`, `test_opens_in_real_excel_and_matches_the_screen` |
-| Keep the data, and let mistakes be undone | `test_orders_are_still_there_after_closing_the_page`, `test_every_change_can_be_undone`, `test_backup_can_be_saved_and_opened_again`, `test_damaged_data_is_refused`, `test_data_saved_before_there_were_targets_still_opens` |
+| Keep the data, and let mistakes be undone | `test_orders_are_still_there_after_closing_the_page`, `test_no_order_is_lost_when_the_browser_loses_one_copy`, `test_two_tabs_do_not_overwrite_each_other`, `test_every_change_can_be_undone`, `test_backup_can_be_saved_and_opened_again`, `test_damaged_data_is_refused`, `test_data_saved_before_there_were_targets_still_opens` |
 | Work online without a signal, and update itself | `test_opens_and_keeps_orders_without_a_signal`, `test_new_version_is_shown_when_there_is_a_signal`, `test_can_be_put_on_the_home_screen` |
 | Work on a phone and a laptop | `test_nothing_is_cut_off_at_any_width` |
 | Be readable, and usable without a mouse | `test_text_is_readable_and_every_control_has_a_name`, `test_works_with_the_keyboard_alone` |

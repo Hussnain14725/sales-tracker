@@ -645,12 +645,44 @@ const sampleGoals = today => {
   /* ----- saving ----- */
   // Data and backups saved before there were targets get empty ones, or the made-up ones if the data is made up too.
   const complete = x => ({ ...structuredClone(x.sample ? sampleGoals(today()) : Core.NO_GOALS), ...x });
-  function load() {
-    try { const s = JSON.parse(localStorage.getItem(KEY)); if (Core.valid(s?.db)) { db = complete(s.db); if (s.kind in Core.KINDS) ui.kind = s.kind; if (s.basis in Core.BASIS) ui.basis = s.basis; } } catch { canStore = false; }
-    db ??= sampleData(today());
+  // Every save goes to two places: localStorage, which is quick, and IndexedDB, which confirms that the data is really on the device.
+  // A browser can lose one of them without saying so. Every save carries a time stamp that only goes up, and the page opens the newest copy.
+  let stamp = 0, latest, vault, behind = false;
+  const age = s => s ? s.stamp ?? 0 : -1;
+  const checked = text => { try { const s = JSON.parse(text); return Core.valid(s?.db) ? s : null; } catch { return null; } };
+  const use = s => { db = complete(s.db); stamp = Math.max(stamp, age(s)); if (s.kind in Core.KINDS) ui.kind = s.kind; if (s.basis in Core.BASIS) ui.basis = s.basis; };
+  const openVault = () => new Promise((done, fail) => {
+    const r = indexedDB.open('sales-tracker', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('saves');
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); done(r.result); };
+    r.onerror = () => fail(r.error);
+  });
+  const inVault = (v, mode, work) => new Promise((done, fail) => {
+    const t = v.transaction('saves', mode, { durability: 'strict' }), r = work(t.objectStore('saves'));
+    t.oncomplete = () => done(r.result); t.onabort = () => fail(t.error); t.commit?.();
+  });
+  async function keepSafe() {
+    if (!vault) throw new Error('no database');
+    const put = () => inVault(vault, 'readwrite', s => s.put(latest, 'newest'));
+    try { await put(); } catch { vault = await openVault(); await put(); }                            // a phone may close it while the page sleeps
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify({ db, kind: ui.kind, basis: ui.basis })); canStore = true; } catch { canStore = false; }
+    let kept = true; stamp = Math.max(stamp + 1, Date.now()); latest = JSON.stringify({ stamp, db, kind: ui.kind, basis: ui.basis });
+    try { localStorage.setItem(KEY, latest); } catch { kept = false; }
+    keepSafe().then(() => true, () => kept).then(now => { if (now !== canStore) { canStore = now; if (!dlg.open) draw(); } });
+  }
+  async function start() {
+    let quick = null, quickWorks = true;
+    try { quick = checked(localStorage.getItem(KEY)); } catch { quickWorks = false; }
+    const answer = await Promise.race([
+      openVault().then(async v => ({ v, safe: checked(await inVault(v, 'readonly', s => s.get('newest'))) })),
+      new Promise(done => setTimeout(done, 3000)),                                                    // a database that never answers must not keep the page shut
+    ]).catch(() => null), safe = answer?.safe;
+    vault = answer?.v; canStore = quickWorks || !!vault;
+    const newest = age(safe) >= age(quick) ? safe : quick;
+    if (newest) use(newest); else db = sampleData(today());
+    if (newest && vault && quickWorks && age(quick) !== age(safe)) save();                      // brings the older copy up to date
+    draw();
   }
   // Every change goes through here: it saves, redraws and offers an undo.
   function commit(message, change) {
@@ -670,6 +702,7 @@ const sampleGoals = today => {
   const PAGES = { dashboard: dashboardPage, orders: ordersPage, reports: reportsPage, lists: listsPage };
   const page = () => location.hash.slice(1) in PAGES ? location.hash.slice(1) : 'dashboard';
   function draw() {
+    if (!db) return;                                                                                  // still opening
     const focus = document.activeElement?.id, now = page();
     document.querySelectorAll('.top nav a').forEach(a => a.hash === `#${now}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
     view.innerHTML = PAGES[now]();
@@ -1027,6 +1060,7 @@ const sampleGoals = today => {
   };
 
   document.addEventListener('click', e => {
+    if (!db) return;
     const el = e.target.closest('[data-act]');
     if (el?.dataset.act === 'mail') { el.href = `mailto:${encodeURIComponent($('mail-to').value.replace(/;/g, ',').replace(/\s/g, '')).replace(/%40/g, '@').replace(/%2C/g, ',')}?subject=${encodeURIComponent($('mail-subject').value)}&body=${encodeURIComponent($('mail-body').value.replace(/\n/g, '\r\n'))}`; return; }
     if (el) { ACTS[el.dataset.act](el); return; }
@@ -1073,10 +1107,12 @@ const sampleGoals = today => {
     }
   });
   addEventListener('hashchange', () => { ui.month = null; draw(); scrollTo(0, 0); });
-  addEventListener('storage', e => { if (e.key === KEY && !dlg.open) { load(); draw(); } });          // changed in another tab
+  // Saved in another tab: take it over at once, so a form that is open here cannot overwrite it. The page behind the form follows when it closes.
+  addEventListener('storage', e => { const s = e.key === KEY && checked(e.newValue); if (!s || !db) return; use(s); if (dlg.open) behind = true; else draw(); });
+  dlg.addEventListener('close', () => { if (behind) { behind = false; draw(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !dlg.open) draw(); }); // a new day may have started
 
-  load(); draw();
+  start();
 
   // On a web address of its own, the page keeps a copy of itself on the device. It then opens without a signal, and can sit on the home screen like an app.
   if (location.protocol.startsWith('http') && self.isSecureContext && navigator.serviceWorker) {

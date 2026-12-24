@@ -4,10 +4,18 @@ import json
 import pytest
 
 ORDER = "[...document.querySelectorAll('.orders li')]"
+NO_STORAGE = "Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });"
+NO_DATABASE = "Object.defineProperty(window, 'indexedDB', { value: undefined });"
 
 
 def saved(app):
     return app.js("JSON.parse(localStorage.getItem('sales-tracker-v1')).db")
+
+
+def put_first(text):
+    """Puts data in the browser before the page opens."""
+    return f"localStorage.setItem('sales-tracker-v1', {json.dumps(text)});"
+
 
 def new_order(app, bags=100, then="email", dealer="d1", product="p1"):
     app.click("#new-order")
@@ -232,7 +240,7 @@ def test_works_on_awkward_dates(app, today):
 
 
 def test_works_when_the_browser_will_not_save(app):
-    app.open("orders", before="Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });")
+    app.open("orders", before=NO_STORAGE + NO_DATABASE)
     assert "will not keep your changes" in app.text("main")
     new_order(app, bags=12, then="")
     assert "× 12" in app.text(".orders li")
@@ -271,10 +279,13 @@ def test_nothing_is_cut_off_at_any_width(app, width):
 
 
 def test_five_thousand_orders_stay_quick(app):
-    app.js("""{ const db = sampleData(Core.iso(new Date())), first = db.orders.slice(); while (db.orders.length < 5000) first.forEach(o => db.orders.push({ ...o, no: db.nextNo++ }));
-        localStorage.setItem('sales-tracker-v1', JSON.stringify({ db })); }""")
-    app.reload()
-    assert app.js("JSON.parse(localStorage.getItem('sales-tracker-v1')).db.orders.length") >= 5000
+    app.open("orders", before=put_first(app.js("""(() => { const db = sampleData(Core.iso(new Date())), first = db.orders.slice();
+        while (db.orders.length < 5000) first.forEach(o => db.orders.push({ ...o, no: db.nextNo++ })); return JSON.stringify({ db }); })()""")))
+    new_order(app, bags=9, then="")
+    assert len(saved(app)["orders"]) > 5000
+    app.click(".orders li .open")
+    took = app.js("(() => { const t = performance.now(); document.querySelector('dialog [data-act=delete]').click(); document.body.offsetHeight; return performance.now() - t; })()")
+    assert took < 1000, f"saving took {took:.0f} ms"
     for page, button in (("orders", "#chip-all"), ("reports", "#kind-five"), ("dashboard", "#month-back")):
         app.go(page)
         took = app.js(f"(() => {{ const t = performance.now(); document.querySelector('{button}').click(); document.body.offsetHeight; return performance.now() - t; }})()")
@@ -499,8 +510,7 @@ def test_dashboard_of_an_empty_book(app):
 def test_data_saved_before_there_were_targets_still_opens(app, mine):
     app.open(today=DAY)
     old = OLD % ("db.sample = false;" if mine else "")
-    app.js(f"localStorage.setItem('sales-tracker-v1', JSON.stringify({{ db: {old} }}))")
-    app.reload()
+    app.open(today=DAY, before=put_first(app.js(f"JSON.stringify({{ db: {old} }})")))
     month, _, champion = rings(app)
     assert (month[0], champion[0]) == (("–", "–") if mine else ("62%", "3/5"))
     new_order(app, bags=10, then="")

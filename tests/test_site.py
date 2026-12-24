@@ -11,9 +11,15 @@ from pathlib import Path
 
 import pytest
 from conftest import wait_for
+from test_page import NO_DATABASE, NO_STORAGE, new_order, put_first, saved
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from make_site import make
+
+
+def second_copy(app):
+    return app.js("""new Promise(done => { const r = indexedDB.open('sales-tracker'); r.onsuccess = () => {
+        const g = r.result.transaction('saves').objectStore('saves').get('newest'); g.onsuccess = () => { r.result.close(); done(g.result); }; }; })""")
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -67,6 +73,50 @@ def test_opens_and_keeps_orders_without_a_signal(app, site):
     app.click("#excel")
     assert app.downloaded(".xlsx").read_bytes().startswith(b"PK")
     host.start()
+
+
+@pytest.mark.parametrize("trouble", ["quick copy is gone", "quick copy is older", "database is gone", "storage is blocked", "database is blocked", "database never answers"])
+def test_no_order_is_lost_when_the_browser_loses_one_copy(app, site, trouble):
+    _, address = site
+    app.go("orders")
+    new_order(app, bags=76, then="")
+    older = app.js("localStorage.getItem('sales-tracker-v1')")
+    new_order(app, bags=77, then="")
+    wait_for(lambda: second_copy(app) == app.js("localStorage.getItem('sales-tracker-v1')"), "the second copy")
+    app.open("orders", keep=True, at=address, before={
+        "quick copy is gone": "localStorage.clear();", "quick copy is older": put_first(older), "database is gone": "indexedDB.deleteDatabase('sales-tracker');",
+        "storage is blocked": NO_STORAGE, "database is blocked": NO_DATABASE, "database never answers": "IDBFactory.prototype.open = () => ({});"}[trouble])
+    assert "× 77" in app.text(".orders li") and "will not keep" not in app.text("main")
+    new_order(app, bags=78, then="")
+    app.open("orders", keep=True, at=address)
+    assert "× 78" in app.text(".orders li") and [o["items"][0]["bags"] for o in saved(app)["orders"][-3:]] == [76, 77, 78]
+    wait_for(lambda: second_copy(app) == app.js("localStorage.getItem('sales-tracker-v1')"), "both copies to be the same again")
+
+
+def test_two_tabs_do_not_overwrite_each_other(app, site):
+    _, address = site
+    app.go("orders")
+    other = app.tab()
+    other.size(1280)
+    other.open("orders", keep=True, at=address)
+
+    def fill_order(tab, bags):
+        tab.send("Page.bringToFront")
+        tab.click("#new-order")
+        tab.fill("#f-dealer", "d1")
+        tab.fill(".item [name=product]", "p1")
+        tab.fill(".item [name=bags]", bags)
+    fill_order(other, 32)                                           # still open, while the first tab saves an order
+    fill_order(app, 31)
+    app.click("dialog button[name=then][value='']")
+    other.send("Page.bringToFront")
+    time.sleep(0.3)
+    other.click("dialog button[name=then][value='']")
+    read = "JSON.parse(localStorage.getItem('sales-tracker-v1')).db.orders.slice(-2).map(o => [o.no, o.items[0].bags])"
+    (first, a), (second, b) = other.js(read)
+    assert (a, b) == (31, 32) and second == first + 1
+    wait_for(lambda: "× 32" in app.text("#order-list") and "× 31" in app.text("#order-list"), "both orders in the first tab")
+    other.send("Page.close")
 
 
 def test_new_version_is_shown_when_there_is_a_signal(app, site):

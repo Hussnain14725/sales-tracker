@@ -1,4 +1,5 @@
 """Opens sales-tracker.html in a hidden Chrome window and drives it with real clicks and typing."""
+import copy
 import json
 import os
 import shutil
@@ -59,6 +60,15 @@ class Browser:
             self.send(f"{domain}.enable")
         self.send("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(self.downloads))
 
+    def tab(self):
+        """A second tab in the same browser, driven the same way."""
+        other, port = copy.copy(self), self.socket.sock.getpeername()[1]
+        target = self.send("Target.createTarget", url="about:blank")["targetId"]
+        other.socket, other.scripts = websocket.create_connection(f"ws://127.0.0.1:{port}/devtools/page/{target}", suppress_origin=True, timeout=30), []
+        for domain in ("Page", "Runtime", "Log"):
+            other.send(f"{domain}.enable")
+        return other
+
     @staticmethod
     def first_page(port):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5) as reply:
@@ -88,17 +98,16 @@ class Browser:
             self.send("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
         clock = f"""{{ const Real = Date, at = new Real({json.dumps(today)} + 'T10:00:00').getTime();
             Date = class extends Real {{ constructor(...a) {{ a.length ? super(...a) : super(at); }} static now() {{ return at; }} }}; }}""" if today else ""
-        clear = "" if keep else "try { localStorage.clear(); } catch {}"
         self.send("Page.navigate", url="about:blank")
-        self.scripts = [self.send("Page.addScriptToEvaluateOnNewDocument", source=s)["identifier"] for s in (clear, clock, before) if s]
+        if not keep:
+            self.send("Storage.clearDataForOrigin", origin="file://" if at.startswith("file:") else at.rstrip("/"), storageTypes="local_storage,indexeddb")
+        self.scripts = [self.send("Page.addScriptToEvaluateOnNewDocument", source=s)["identifier"] for s in (clock, before) if s]
         self.send("Page.navigate", url=at + (f"#{page}" if page else ""))
         self.at = at
         self.loaded()
-        if clear:       # only this once: a reload has to find what was saved
-            self.send("Page.removeScriptToEvaluateOnNewDocument", identifier=self.scripts.pop(0))
 
     def loaded(self):
-        wait_for(lambda: self.js(f"!window.old && document.readyState === 'complete' && location.href.startsWith({json.dumps(self.at)})"), "the page to load")
+        wait_for(lambda: self.js(f"!window.old && document.readyState === 'complete' && location.href.startsWith({json.dumps(self.at)}) && !!document.querySelector('#view')?.childElementCount"), "the page to load")
 
     def reload(self):
         self.js("window.old = true")
