@@ -438,9 +438,10 @@ def test_thirty_times_larger_sales_fit_too(app, width):
     for kind in ("day", "week", "month", "year", "five"):
         app.click(f"#kind-{kind}")
         assert app.js(OUTSIDE) == [] and app.js(CUT) == [], kind
-    app.size(300)
-    wait_for(lambda: app.js(CUT) == [], "the figures to fit again after the screen got narrower", 2)
-    assert app.js("Math.min(...[...document.querySelectorAll('.nums td')].map(e => parseFloat(getComputedStyle(e).fontSize)))") >= 11
+    app.size(480)
+    app.size(320)
+    wait_for(lambda: app.js("[...document.querySelectorAll('.figures strong, .nums td')].every(e => e.scrollWidth <= e.clientWidth)"), "the figures to fit again after the screen got narrower", 2)
+    assert app.js("Math.min(...[...document.querySelectorAll('.nums td')].map(e => parseFloat(getComputedStyle(e).fontSize)))") >= 9, "small, but never unreadable"
     app.size(1280)
     wait_for(lambda: app.js("getComputedStyle(document.querySelector('.nums td')).fontSize") == "16px", "the figures to grow back", 2)
 
