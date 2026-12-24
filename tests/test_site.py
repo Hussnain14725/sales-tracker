@@ -22,6 +22,12 @@ def second_copy(app):
         const g = r.result.transaction('saves').objectStore('saves').get('newest'); g.onsuccess = () => { r.result.close(); done(g.result); }; }; })""")
 
 
+def kept_files(app):
+    """Both copies of the page and its files on the device: when each file was written, and its size."""
+    return app.js("""(async () => { const out = []; for (const name of ['sales-tracker', 'sales-tracker-2']) { const copy = await caches.open(name), files = {};
+        for (const r of await copy.keys()) { const a = await copy.match(r); files[r.url.split('/').pop() || 'page'] = [a.headers.get('date'), (await a.blob()).size]; } out.push(files); } return out; })()""")
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     extensions_map = {".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json"}
 
@@ -75,6 +81,29 @@ def test_opens_and_keeps_orders_without_a_signal(app, site):
     host.start()
 
 
+@pytest.mark.parametrize("lost", [0, 1])
+def test_opens_without_a_signal_when_one_copy_of_the_page_is_lost(app, site, lost):
+    """A browser that is closed while it writes can lose the file it was writing."""
+    host, address = site
+    assert app.js(f"caches.open(['sales-tracker', 'sales-tracker-2'][{lost}]).then(copy => copy.delete('./'))")
+    host.stop()
+    app.open(keep=True, at=address)
+    assert app.text("h1") == "Sales tracker" and "page" not in kept_files(app)[lost]
+    host.start()
+    app.reload()
+    wait_for(lambda: "page" in kept_files(app)[lost], "the lost copy to be put back")
+
+
+def test_kept_files_are_only_written_when_they_changed(app, site):
+    """The less is written, the less can be lost."""
+    first, second = before = kept_files(app)
+    assert set(first) == set(second) == {"page", "manifest.json", "icon-192.png", "icon-512.png"}
+    time.sleep(1.1)                                                 # the server gives the time in whole seconds
+    app.reload()
+    app.js("Promise.all(['./', 'manifest.json', 'icon-192.png', 'icon-512.png'].map(f => fetch(f).then(r => r.blob()))).then(() => 1)")
+    assert kept_files(app) == before
+
+
 @pytest.mark.parametrize("trouble", ["quick copy is gone", "quick copy is older", "database is gone", "storage is blocked", "database is blocked", "database never answers"])
 def test_no_order_is_lost_when_the_browser_loses_one_copy(app, site, trouble):
     _, address = site
@@ -126,6 +155,7 @@ def test_new_version_is_shown_when_there_is_a_signal(app, site):
     os.utime(page, (time.time() + 60,) * 2)       # this small server only notices changes a second or more apart
     app.open(keep=True, at=address)
     assert app.text("h1") == "Sales tracker 2"
+    assert [files["page"][1] for files in kept_files(app)] == [page.stat().st_size] * 2, "both copies must be the new version"
     host.stop()
     app.open(keep=True, at=address)
     assert app.text("h1") == "Sales tracker 2", "the new version must be the one kept for later"

@@ -52,7 +52,7 @@ netlify deploy --prod --dir site --no-build
 `make_site.py` puts everything a web host needs into `site`, so any other host that uses https works too. Every push to `main` also runs the tests on GitHub (`.github/workflows/online.yml`).
 
 - The host only hands out the page. Orders stay in the browser of the person who types them, so a phone and a laptop each keep their own. **Lists, Save a backup** moves them from one to the other.
-- After the first visit it opens without a signal. When there is a signal it opens the newest version.
+- After the first visit it opens without a signal. When there is a signal it opens the newest version. It keeps two copies of itself for this, because a browser that is closed while it writes can lose the file it was writing.
 - It can be added to a phone's home screen. On an iPhone this matters: Safari may delete what a page has saved after seven days without a visit.
 
 This repository is public. Real orders, dealers and prices must never be added to it.
@@ -89,7 +89,7 @@ python -m pytest
 | Compare like with like | `test_periods_are_compared_like_with_like` |
 | Show the same numbers on screen and in Excel | `test_excel_file_holds_the_same_tables_as_the_screen`, `test_opens_in_real_excel_and_matches_the_screen` |
 | Keep the data, and let mistakes be undone | `test_orders_are_still_there_after_closing_the_page`, `test_coming_back_keeps_what_was_typed_and_a_new_day_moves_on`, `test_no_order_is_lost_when_the_browser_loses_one_copy`, `test_two_tabs_do_not_overwrite_each_other`, `test_every_change_can_be_undone`, `test_backup_can_be_saved_and_opened_again`, `test_damaged_data_is_refused`, `test_data_saved_before_there_were_targets_still_opens` |
-| Work online without a signal, and update itself | `test_opens_and_keeps_orders_without_a_signal`, `test_new_version_is_shown_when_there_is_a_signal`, `test_can_be_put_on_the_home_screen` |
+| Work online without a signal, and update itself | `test_opens_and_keeps_orders_without_a_signal`, `test_opens_without_a_signal_when_one_copy_of_the_page_is_lost`, `test_kept_files_are_only_written_when_they_changed`, `test_new_version_is_shown_when_there_is_a_signal`, `test_can_be_put_on_the_home_screen` |
 | Work on a phone and a laptop | `test_nothing_is_cut_off_at_any_width`, `test_thirty_times_larger_sales_fit_too`, `test_everything_is_within_reach_on_a_phone`, `test_fields_stay_in_view_above_a_phone_keyboard` |
 | Be readable, and usable without a mouse | `test_text_is_readable_and_every_control_has_a_name`, `test_works_with_the_keyboard_alone` |
 | Stay quick with 5,000 orders | `test_five_thousand_orders_stay_quick` |
