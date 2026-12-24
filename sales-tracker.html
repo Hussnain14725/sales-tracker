@@ -1080,7 +1080,7 @@ const sampleGoals = today => {
 
   // On a web address of its own, the page keeps a copy of itself on the device. It then opens without a signal, and can sit on the home screen like an app.
   if (location.protocol.startsWith('http') && self.isSecureContext && navigator.serviceWorker) {
-    document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="app.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">');
+    document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">');
     navigator.serviceWorker.register('sw.js').catch(() => {});
     navigator.storage?.persist?.();                        // asks the browser to keep the orders when the phone runs short of space
   }

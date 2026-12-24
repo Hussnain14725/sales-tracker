@@ -17,7 +17,7 @@ from make_site import make
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
-    extensions_map = {".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".webmanifest": "application/manifest+json"}
+    extensions_map = {".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json"}
 
     def log_message(self, *_):
         pass
@@ -85,7 +85,7 @@ def test_new_version_is_shown_when_there_is_a_signal(app, site):
 def test_can_be_put_on_the_home_screen(app, site):
     host, _ = site
     found = app.send("Page.getAppManifest")
-    assert found["errors"] == [] and found["url"].endswith("/app.webmanifest")
+    assert found["errors"] == [] and found["url"].endswith("/manifest.json")
     assert app.send("Page.getInstallabilityErrors")["installabilityErrors"] == []
     for icon in json.loads(found["data"])["icons"]:
         width, height = struct.unpack(">II", (host.folder / icon["src"]).read_bytes()[16:24])
