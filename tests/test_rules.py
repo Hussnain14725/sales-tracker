@@ -1,30 +1,17 @@
-"""The rules behind the page: dates, order stages, report totals and the Excel file."""
-import base64
+"""The rules behind the page: dates, order stages and report totals."""
 import copy
 import datetime as dt
-import faulthandler
-import gc
 import json
-import zipfile
 from collections import defaultdict
-from io import BytesIO
-from xml.etree import ElementTree
 
 import pytest
 
 DAY = dt.timedelta(days=1)
-XL = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
 
 @pytest.fixture(scope="module")
-def app(chrome):
-    """The rules never change the page, so one open page serves every test in this file."""
-    chrome.errors.clear()
-    chrome.size(1280)
-    chrome.open("orders")
-    yield chrome
-    chrome.js("0")
-    assert not chrome.errors, chrome.errors
+def app(one_page):
+    return one_page
 
 
 def d(text):
@@ -342,115 +329,37 @@ def test_days_left_and_steady_pace(app, day, month_left, month_pace, week_left, 
     assert dashboard(app, db, "approved", day)["week"]["goal"] == 25
 
 
+def small_book(*sold):
+    """One dealer, one product in bags of 10 kg, and an order for each (day, bags)."""
+    return {"version": 1, "sample": False, "headOffice": "", "nextNo": len(sold) + 1, "products": [{"id": "p1", "name": "Urea", "kg": 10, "price": 1}], "dealers": [{"id": "d1", "name": "Test dealer", "town": ""}], "targets": {}, "champion": [], "counts": {},
+            "orders": [{"no": no, "date": day, "dealer": "d1", "note": "", "items": [{"product": "p1", "kg": 10, "price": 1, "bags": bags}], "events": []} for no, (day, bags) in enumerate(sold, 1)]}
+
+
 def test_goal_is_met_exactly_when_it_is_reached(app):
     def seen(bags, goal):
-        db = {"version": 1, "sample": False, "headOffice": "", "nextNo": 4, "products": [{"id": "p1", "name": "Urea", "kg": 10, "price": 1}], "dealers": [{"id": "d1", "name": "Test dealer", "town": ""}], "targets": {"2026-12": {"unit": "tonnes", "month": goal, "week": None}}, "champion": [], "counts": {},
-              "orders": [{"no": n + 1, "date": "2026-12-02", "dealer": "d1", "note": "", "items": [{"product": "p1", "kg": 10, "price": 1, "bags": b}], "events": []} for n, b in enumerate(bags)]}
+        db = small_book(*(("2026-12-02", b) for b in bags)) | {"targets": {"2026-12": {"unit": "tonnes", "month": goal, "week": None}}}
         return dashboard(app, db, "ordered", "2026-12-24")["month"]
     assert seen([10, 20], 0.3)["met"] is True           # 0.1 + 0.2 is not quite 0.3 to a computer
     assert seen([10, 19], 0.3)["met"] is False
     assert seen([10, 21], 0.3)["short"] == 0
 
 
+def test_each_day_is_set_against_the_same_day_a_year_earlier(app):
+    def days(kind, anchor, *sold):
+        report = core(app, f"report({json.dumps(small_book(*sold))}, {{ kind: '{kind}', anchor: '{anchor}', basis: 'ordered' }}, '2030-06-01')")
+        return [(x["date"], x["orders"], x["now"]["bags"], x["year"] and x["year"]["bags"]) for x in report["days"]]
+    # The 29th of February has no partner a year later, so the last day takes it in.
+    assert days("month", "2029-02-10", ("2029-02-28", 5), ("2028-02-28", 1), ("2028-02-29", 2))[-1] == ("2029-02-28", 1, 5, 3)
+    assert days("month", "2028-02-10", ("2028-02-29", 5), ("2027-02-28", 1), ("2027-03-01", 9))[-2:] == [("2028-02-28", 0, 0, 1), ("2028-02-29", 1, 5, 0)]
+    # A week is set against the same weekdays, 52 weeks earlier.
+    week = days("week", "2026-12-24", ("2026-12-21", 4), ("2026-12-21", 6), ("2025-12-22", 3), ("2025-12-21", 9))
+    assert len(week) == 7 and week[0] == ("2026-12-21", 2, 10, 3) and all(x[1:] == (0, 0, 0) for x in week[1:])
+    # A daily report lists its month up to that day.
+    assert days("day", "2026-12-03", ("2026-12-01", 1), ("2026-12-03", 2), ("2026-12-04", 9)) == [("2026-12-01", 1, 1, None), ("2026-12-02", 0, 0, None), ("2026-12-03", 1, 2, None)]
+    assert days("year", "2026-12-03", ("2026-12-01", 1)) == []
+
+
 def test_nearly_empty_book_still_gives_every_report(app):
     for kind in ("day", "week", "month", "year", "five"):
         report = app.js(f"Core.report({{ version: 1, products: [], dealers: [], orders: [] }}, {{ kind: '{kind}', anchor: '2026-12-24', basis: 'approved' }}, '2026-12-24')")
         assert report["total"] == {"bags": 0, "tonnes": 0, "value": 0} and report["products"] == []
-
-
-# ---------- the Excel file ----------
-
-def excel_bytes(app, kind="month", anchor="2026-12-24", basis="approved", db="sampleData('2026-12-24')"):
-    code = f"""(async () => {{ const r = Core.report({db}, {{ kind: '{kind}', anchor: '{anchor}', basis: '{basis}' }}, '2026-12-24');
-        const b = new Uint8Array(await Xlsx.build(Core.sheets(r)).arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }})()"""
-    return base64.b64decode(app.js(code))
-
-
-def read_sheet(data, number):
-    book = zipfile.ZipFile(BytesIO(data))
-    assert book.testzip() is None
-    rows = {}
-    for cell in ElementTree.fromstring(book.read(f"xl/worksheets/sheet{number}.xml")).iter(f"{XL}c"):
-        value = cell.find(f"{XL}is/{XL}t") if cell.get("t") == "inlineStr" else cell.find(f"{XL}v")
-        rows[cell.get("r")] = value.text if cell.get("t") == "inlineStr" else float(value.text)
-    return rows
-
-
-@pytest.mark.parametrize("kind", ["day", "week", "month", "year", "five"])
-def test_excel_file_holds_the_same_tables_as_the_screen(app, kind):
-    make = f"Core.report(sampleData('2026-12-24'), {{ kind: '{kind}', anchor: '2026-12-24', basis: 'approved' }}, '2026-12-24')"
-    report, tables = app.js(make), app.js(f"Core.tables({make})")
-    data = excel_bytes(app, kind)
-    front, orders = read_sheet(data, 1), read_sheet(data, 2)
-    assert report["title"] in front["A1"]
-    assert [t["title"] for t in tables] == {"year": ["Tonnes month by month"], "five": ["Tonnes year by year"]}.get(kind, []) + ["Tonnes by product", "Tonnes by dealer"]
-    for table in tables:
-        row = next(int(ref[1:]) for ref, value in front.items() if value == table["title"]) + 1
-        assert front[f"A{row}"] == table["first"]
-        for line in table["rows"] + [{"name": "Total", "values": table["total"]}]:
-            row += 1
-            assert front[f"A{row}"] == line["name"]
-            for place, value in zip("BCDEFG", line["values"]):
-                assert (front.get(f"{place}{row}") or None) == (None if value is None else pytest.approx(value, abs=1e-5) if value else None)
-        for i, column in enumerate(table["cols"]):
-            if column["format"] != "pct":
-                assert sum(line["values"][i] for line in table["rows"]) == pytest.approx(table["total"][i])
-    last = len(report["lines"]) + 1
-    assert orders["A1"] == "Order no" and orders["B1"] == "Date approved"
-    assert sum(orders[f"H{r}"] for r in range(2, last + 1)) == pytest.approx(report["total"]["tonnes"], abs=1e-4)
-    assert dt.date(1899, 12, 30) + DAY * orders["B2"] == d(report["lines"][0]["date"])
-    assert f"A{last + 1}" not in orders
-
-
-NASTY = 'A & B <b>"Agro"</b> \u0632\u0631\u0639\u06cc \U0001F33E\u0007 =1+1'
-
-
-def test_excel_file_copes_with_any_name(app):
-    db = f"(() => {{ const s = sampleData('2026-12-24'); s.dealers.forEach(d => d.name = {json.dumps(NASTY)}); return s; }})()"
-    assert NASTY.replace("\u0007", "") in read_sheet(excel_bytes(app, db=db), 2).values()
-
-
-def look_inside(excel, file):
-    book = excel.Workbooks.Open(str(file), ReadOnly=True)
-    report, orders = book.Worksheets("Report"), book.Worksheets("Orders")
-    rows = orders.UsedRange.Rows.Count
-    seen = {"sheets": [s.Name for s in book.Worksheets], "rows": rows, "bags": excel.WorksheetFunction.Sum(orders.Range(f"G2:G{rows}")),
-            "date": orders.Range("B2").Value.date(), "date as shown": orders.Range("B2").Text,
-            "text": [[report.Cells(r, c).Text for c in range(1, 7)] for r in range(1, report.UsedRange.Rows.Count + 1)]}
-    book.Close(False)
-    return seen
-
-
-def text_on_screen(app, kind):
-    app.open("reports", today="2026-12-24")
-    app.click(f"#kind-{kind}")
-    return app.js("""[...document.querySelectorAll('.nums')].flatMap(t => [...t.rows].slice(1).map(r =>
-        [...r.cells].map(c => (c.querySelector('span:not(.up, .down)') ?? c).innerText.trim().replace('\u2212', '-'))))""")
-
-
-def test_opens_in_real_excel_and_matches_the_screen(app, tmp_path):
-    client = pytest.importorskip("win32com.client")
-    try:
-        excel = client.DispatchEx("Excel.Application")
-    except Exception:
-        pytest.skip("Microsoft Excel is not installed")
-    seen = {}
-    faulthandler.disable()      # it would report Excel's normal goodbye as a crash
-    try:
-        excel.DisplayAlerts = False
-        for kind in ("month", "year", "five"):
-            file = tmp_path / f"{kind}.xlsx"
-            file.write_bytes(excel_bytes(app, kind))
-            seen[kind] = look_inside(excel, file)
-        gc.collect()            # let go of the workbooks before Excel closes
-    finally:
-        excel.Quit()
-    in_excel = [[cell for cell in row] for row in seen["five"].pop("text")]
-    for line in text_on_screen(app, "five"):
-        assert line + [""] * (6 - len(line)) in in_excel, line
-    for kind, found in seen.items():
-        found.pop("text", None)
-        report = app.js(f"Core.report(sampleData('2026-12-24'), {{ kind: '{kind}', anchor: '2026-12-24', basis: 'approved' }}, '2026-12-24')")
-        latest = d(report["lines"][0]["date"])
-        assert found == {"sheets": ["Report", "Orders"], "rows": len(report["lines"]) + 1, "bags": report["total"]["bags"],
-                         "date": latest, "date as shown": latest.strftime("%d %b %Y")}

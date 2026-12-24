@@ -306,7 +306,7 @@ def test_excel_button_saves_a_file(app):
     app.go("reports")
     app.click("#excel")
     file = app.downloaded(".xlsx")
-    assert file.name.startswith("Sales report ") and file.read_bytes().startswith(b"PK")
+    assert file.name.startswith("Sales report ") and file.read_bytes().startswith(b"PK") and b"xl/charts/chart4.xml" in file.read_bytes()
 
 
 def test_names_are_shown_as_plain_text(app):
@@ -496,6 +496,9 @@ def test_five_thousand_orders_stay_quick(app):
         app.go(page)
         took = app.js(f"(() => {{ const t = performance.now(); document.querySelector('{button}').click(); document.body.offsetHeight; return performance.now() - t; }})()")
         assert took < 1000, f"{page} took {took:.0f} ms"
+    app.go("reports")
+    took = app.js("(() => { const t = performance.now(); document.querySelector('#excel').click(); return performance.now() - t; })()")
+    assert app.downloaded(".xlsx") and took < 2000, f"the Excel file took {took:.0f} ms"
 
 
 # ---------- the dashboard ----------

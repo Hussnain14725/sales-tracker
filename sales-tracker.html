@@ -468,6 +468,16 @@ const Core = (() => {
       : kind === 'year' ? String(y) : `${y - 4} to ${y}`;
   }
 
+  /* What was sold on each day, and on the same day of the period it is compared with. The last line takes in whatever is left of that period:
+     28 February 2029 is set against the 28th and the 29th of 2028. */
+  function eachDay(db, basis, now, before) {
+    const sold = lines(db, basis, now.from, now.to), was = before ? lines(db, basis, before.from, before.to) : [], count = daysBetween(now.from, now.to) + 1;
+    return Array.from({ length: count }, (_, i) => {
+      const day = addDays(now.from, i), L = sold.filter(l => l.date === day), same = before && addDays(before.from, i);
+      return { date: day, orders: new Set(L.map(l => l.no)).size, now: sum(L), year: before && sum(was.filter(l => l.date === same || (i === count - 1 && l.date > same))) };
+    });
+  }
+
   function report(db, { kind, anchor, basis }, today) {
     const c = compare(kind, anchor, today), y = date(anchor).getFullYear();
     // A column that covers only part of a month or year says so, because headings get read on their own.
@@ -492,18 +502,20 @@ const Core = (() => {
     };
     // Yearly is broken down by month, and 5 years by year, each against the same days a year earlier.
     let steps = [];
-    if (kind === 'five') steps = columns.map(k => { const b = compare('year', k.from, today).year; return { name: k.label, cells: { now: k.total, year: sum(lines(db, basis, b.from, b.to)) } }; });
+    if (kind === 'five') steps = columns.map(k => { const b = compare('year', k.from, today).year; return { name: k.label.replace(/ up to .*/, ' so far'), cells: { now: k.total, year: sum(lines(db, basis, b.from, b.to)) } }; });
     if (kind === 'year') {
       const month = l => date(l.date).getMonth(), found = Object.fromEntries(group(month).map(r => [r.name, r]));
       const until = date(c.now.to).getMonth(), zero = () => ({ bags: 0, tonnes: 0, value: 0 });
-      for (let m = 0; m <= until; m++) steps.push({ name: show(make(y, m, 1), { month: 'long' }), cells: found[m]?.cells ?? { now: zero(), year: zero() } });
-      if (c.open) steps[until].name += ` up to the ${date(today).getDate()}${ordinal(date(today).getDate())}`;
+      for (let m = 0; m <= until; m++) steps.push({ name: show(make(y, m, 1), { month: 'long' }), date: make(y, m, 1), cells: found[m]?.cells ?? { now: zero(), year: zero() } });
+      if (c.open) { steps[until].until = ` up to the ${date(today).getDate()}${ordinal(date(today).getDate())}`; steps[until].name += steps[until].until; }
     }
+    // A daily report lists its whole month up to that day, so the day can be seen among the others.
+    const days = kind === 'day' ? eachDay(db, basis, { from: make(y, date(anchor).getMonth(), 1), to: anchor }, null) : kind === 'week' || kind === 'month' ? eachDay(db, basis, c.now, c.year) : [];
     const now = kind === 'five' ? c.now : columns[0];
     const L = lines(db, basis, now.from, now.to);
     const others = columns.filter(k => k.key === 'prev' || k.key === 'year').map(k => span(k.from, k.to));
     return {
-      kind, basis, open: c.open, columns, steps,
+      kind, basis, open: c.open, sample: !!db.sample, columns, steps, days,
       title: name(kind, anchor) + (c.open ? ' so far' : ''),
       about: `${span(now.from, now.to)}${others.length ? `, compared with ${others.join(' and ')}` : ''}.`, rule: `Orders count on the day they were ${BASIS[basis]}.`,
       total: sum(L), orders: new Set(L.map(l => l.no)).size, lines: L,
@@ -612,72 +624,150 @@ const Core = (() => {
   }
 
   /* The tables of a report. The screen and the Excel file are both drawn from these, so they always show the same numbers.
-     A `small` column has its own place in Excel, but sits under the name on screen. */
+     A `small` column has its own place in Excel, but sits under the name on screen. A `live` one compares the first column with the one before it. */
   function tables(r) {
     const C = r.columns, all = Object.fromEntries(C.map(k => [k.key, k.total]));
-    const tonnes = k => ({ head: k.label, unit: 'Tonnes, ', format: 'dec', of: c => c[k.key].tonnes });
+    const tonnes = k => ({ head: k.label, unit: 'Tonnes', format: 'dec', of: c => c[k.key].tonnes });
     const bags = { head: 'Bags', format: 'int', of: c => c.now.bags }, value = { head: 'Value (Rs)', format: 'int', of: c => c.now.value };
-    const versus = head => ({ head, format: 'pct', of: c => change(c.now.tonnes, c.year.tonnes) });
-    const table = (title, first, rows, cols, total, plain = false) => rows.length ? [{ title, first, plain, cols: cols.map(({ of, ...c }) => c), rows: rows.map(x => ({ name: x.name, values: cols.map(c => c.of(x.cells)) })), total: cols.map(c => c.of(total)) }] : [];
-    const five = r.kind === 'five', main = five ? C.map(tonnes) : [{ ...tonnes(C[0]), bar: true }, { ...bags, small: true }, { ...value, small: true }, ...C.slice(1).map(tonnes), versus('Change on last year')];
+    const versus = (head, live) => ({ head, format: 'pct', live, of: c => change(c.now.tonnes, c.year.tonnes) });
+    const table = (part, title, first, cols, total, more) => r[part].length ? [{ part, title, first, cols: cols.map(({ of, ...c }) => c), rows: r[part].map(x => ({ name: x.name, date: x.date, until: x.until, values: cols.map(c => c.of(x.cells)) })), total: cols.map(c => c.of(total)), ...more }] : [];
+    const five = r.kind === 'five', main = five ? C.map(tonnes) : [{ ...tonnes(C[0]), bar: true }, { ...bags, small: true }, { ...value, small: true }, ...C.slice(1).map(tonnes), versus('Change on last year', true)];
     return [
-      ...(five ? table('Tonnes year by year', 'Year', r.steps, [{ head: 'Tonnes', format: 'dec', bar: true, of: c => c.now.tonnes }, bags, { head: 'Value (Rs million)', format: 'dec', of: c => c.now.value / 1e6 }, versus('Change on the year before')], { now: r.total, year: sum([]) }) : []),
-      ...(r.kind === 'year' ? table('Tonnes month by month', 'Month', r.steps, main, all, true) : []),
-      ...table('Tonnes by product', 'Product', r.products, main, all),
-      ...table('Tonnes by dealer', 'Dealer', r.dealers, main, all),
+      ...(five ? table('steps', 'Tonnes year by year', 'Year', [{ head: 'Tonnes', format: 'dec', bar: true, of: c => c.now.tonnes }, bags, { head: 'Value (Rs million)', format: 'dec', of: c => c.now.value / 1e6 }, versus('Change on the year before')], { now: r.total, year: sum([]) }, r.open && { note: 'The last year is compared with the same days of the year before it.' }) : []),
+      ...(r.kind === 'year' ? table('steps', 'Tonnes month by month', 'Month', main, all, { plain: true }) : []),
+      ...table('products', 'Tonnes by product', 'Product', main, all),
+      ...table('dealers', 'Tonnes by dealer', 'Dealer', main, all),
     ];
   }
 
-  /* The Excel report as plain rows. A cell is a value, or [value, style]. */
-  function sheets(r) {
-    const cells = (values, cols, bold = '') => values.map((v, i) => v === null ? ['', `${bold}text`] : [v, bold + cols[i].format]);
-    const block = t => [
-      [[t.title, 'section']],
-      [[t.first, 'head'], ...t.cols.map(c => [(c.unit ?? '') + c.head, 'head right'])],
-      ...t.rows.map(x => [[x.name, 'text'], ...cells(x.values, t.cols)]),
-      [['Total', 'bold text'], ...cells(t.total, t.cols, 'bold ')], [],
-    ];
-    return [
-      { name: 'Report', widths: [36, 14, 14, 16, 14, 14, 20], rows: [[[`Sales report: ${r.title}`, 'title']], [[`${r.about} ${r.rule}`, 'note']], [], ...tables(r).flatMap(block)] },
-      { name: 'Orders', widths: [10, 16, 30, 18, 30, 14, 10, 12, 16, 16], filter: true, rows: [
-        ['Order no', `Date ${BASIS[r.basis]}`, 'Dealer', 'Town', 'Product', 'Bag size (kg)', 'Bags', 'Tonnes', 'Price per bag', 'Value (Rs)'].map((h, i) => [h, i < 5 ? 'head' : 'head right']),
-        ...r.lines.map(l => [[l.no, 'number'], [l.date, 'date'], l.dealer, l.town, l.product, l.kg, [l.bags, 'int'], [l.tonnes, 'dec'], [l.price, 'int'], [l.value, 'int']])] },
-    ];
-  }
-
-  return { iso, date, make, addDays, daysBetween, show, span, STAGES, BASIS, KINDS, UNITS, NO_GOALS, stage, lastEvent, eventOf, approval, daysWaiting, saleDate, lines, sum, period, shift, compare, name, report, change, round, num, orderTotal, approvedTotal, dashboard, months, dealer, packName, dealerName, byId, email, valid, tables, sheets };
+  return { iso, date, make, addDays, daysBetween, show, span, STAGES, BASIS, KINDS, UNITS, NO_GOALS, stage, lastEvent, eventOf, approval, daysWaiting, saleDate, lines, sum, period, shift, compare, name, report, change, round, num, orderTotal, approvedTotal, dashboard, months, dealer, packName, dealerName, byId, email, valid, tables };
 })();
 </script>
 
 <script>
-/* ===== 2. Excel writer =====
-   An .xlsx file is a zip of small XML files. Writing it here keeps the page to one file that works offline. */
+/* ===== 2. Excel =====
+   An .xlsx file is a zip of small XML files, described in the standard ISO/IEC 29500. Writing it here keeps the page to one file that works offline.
+   Xlsx knows the file format and nothing about sales. ExcelReport decides what goes where. */
 const Xlsx = (() => {
   const enc = new TextEncoder();
-  const STYLE = ['text', 'title', 'section', 'note', 'head', 'head right', 'int', 'dec', 'pct', 'date', 'bold text', 'bold int', 'bold dec', 'bold pct', 'number'];
-  const xml = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const xml = s => String(s).replace(/[\u0000-\u0008\u000b-\u001f\ufffe\uffff]/g, '').replace(/[&<>"\n]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\n': '&#10;' })[c]);
   const letter = n => { let s = ''; for (n++; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
   const serial = s => { const [y, m, d] = s.split('-').map(Number); return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5); };
+  // How wide a text is in Calibri. One digit is 1, which is also the unit of a column's width.
+  const wide = s => [...String(s)].reduce((n, c) => n + (/[ .,:;'|!()[\]ijlI]/.test(c) ? .5 : /[-frtJL/"]/.test(c) ? .7 : /[mwMW@%&]/.test(c) ? 1.6 : /[A-Z]/.test(c) ? 1.15 : c < '\u0250' ? 1 : 2), 0);
+  const pixels = width => Math.trunc((256 * width + 18) / 256 * 7);
 
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.0"/><numFmt numFmtId="165" formatCode="+0%;-0%;0%"/><numFmt numFmtId="166" formatCode="dd\\ mmm\\ yyyy"/></numFmts>
-<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font><font><b/><sz val="13"/><color rgb="FF12492F"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FF56655C"/><name val="Calibri"/></font></fonts>
-<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDFF1E6"/><bgColor indexed="64"/></patternFill></fill></fills>
-<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"><color rgb="FF56655C"/></top><bottom/><diagonal/></border></borders>
-<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="${STYLE.length}">${[[0, 0], [0, 2], [0, 3], [0, 4], [0, 1, 2], [0, 1, 2, 0, 'right'], [3, 0], [164, 0], [165, 0], [166, 0, 0, 0, 'left'], [0, 1, 0, 1], [3, 1, 0, 1], [164, 1, 0, 1], [165, 1, 0, 1], [0, 0, 0, 0, 'left']]
-    .map(([f, font, fill = 0, border = 0, side]) => `<xf numFmtId="${f}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${side ? ` applyAlignment="1"><alignment horizontal="${side}" wrapText="1"/></xf>` : '/>'}`).join('')}</cellXfs>
-<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const NS = 'http://schemas.openxmlformats.org', MAIN = `${NS}/spreadsheetml/2006/main`, REL = `${NS}/officeDocument/2006/relationships`, PKG = `${NS}/package/2006`, DRAW = `${NS}/drawingml/2006`;
+  const cut = s => s.replace(/\n\s*/g, '');                          // the line breaks that only make the code below readable
 
-  function cell(c, ref) {
-    if (c === null || c === undefined) return '';
-    const [v, style = 'text'] = Array.isArray(c) ? c : [c], s = STYLE.indexOf(style);
-    if (style === 'date') return `<c r="${ref}" s="${s}"><v>${serial(v)}</v></c>`;
-    return typeof v === 'number' ? `<c r="${ref}" s="${s}"><v>${Number(v.toFixed(6))}</v></c>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
+  /* Looks are written as { bold: true, fill: 'DFF1E6' }. A cell names one or more, and a later one adds to an earlier one: 'total int'.
+     The format wants numbered lists instead, in which every font, fill and border is listed once. */
+  function stylist(looks) {
+    const rgb = c => `rgb="FF${c}"`, solid = c => `<fill><patternFill patternType="solid"><fgColor ${rgb(c)}/><bgColor ${rgb(c)}/></patternFill></fill>`;
+    const lists = { numFmt: [], font: [], fill: ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], border: [], xf: [], dxf: [] };
+    const nth = (list, text) => { const i = lists[list].indexOf(text); return i < 0 ? lists[list].push(text) - 1 : i; };
+    const merged = names => Object.assign({}, ...names.split(' ').map(n => { if (!looks[n]) throw new Error(`no look called ${n}`); return looks[n]; }));
+    const side = (name, line) => line ? `<${name} style="${line[0]}"><color ${rgb(line[1])}/></${name}>` : `<${name}/>`;
+    const known = {}, look = names => known[names] ??= (() => {
+      const { bold, size = 11, color = '000000', fill, format, top, bottom, right, align, indent, wrap, shrink, middle } = merged(names);
+      const parts = [
+        format ? 164 + nth('numFmt', format) : 0,
+        nth('font', `<font>${bold ? '<b/>' : ''}<sz val="${size}"/><color ${rgb(color)}/><name val="Calibri"/></font>`),
+        fill ? nth('fill', solid(fill)) : 0,
+        nth('border', `<border><left/>${side('right', right)}${side('top', top)}${side('bottom', bottom)}<diagonal/></border>`)];
+      return nth('xf', `<xf numFmtId="${parts[0]}" fontId="${parts[1]}" fillId="${parts[2]}" borderId="${parts[3]}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment${align ? ` horizontal="${align}"` : ''} vertical="${middle ? 'center' : 'bottom'}"${wrap ? ' wrapText="1"' : ''}${indent ? ` indent="${indent}"` : ''}${shrink ? ' shrinkToFit="1"' : ''}/></xf>`);
+    })();
+    // A look that Excel puts on top of a cell: for a number above or below zero, or for every second row of a table.
+    const extra = name => { const { color, fill } = merged(name); return nth('dxf', `<dxf>${color ? `<font><color ${rgb(color)}/></font>` : ''}${fill ? solid(fill) : ''}</dxf>`); };
+    look('text');                                                  // the first one is what an empty cell looks like
+    const list = (tag, items) => `<${tag} count="${items.length}">${items.join('')}</${tag}>`;
+    const styles = () => {
+      const stripe = extra('stripe');
+      return cut(`<styleSheet xmlns="${MAIN}">${lists.numFmt.length ? list('numFmts', lists.numFmt.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xml(f)}"/>`)) : ''}${list('fonts', lists.font)}${list('fills', lists.fill)}${list('borders', lists.border)}
+        <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>${list('cellXfs', lists.xf)}<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>${list('dxfs', lists.dxf)}
+        <tableStyles count="1"><tableStyle name="Striped" pivot="0" count="1"><tableStyleElement type="secondRowStripe" dxfId="${stripe}"/></tableStyle></tableStyles></styleSheet>`);
+    };
+    return { look, extra, styles };
   }
-  const sheet = ({ rows, widths, filter }) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0">${filter ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' : ''}</sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((c, x) => cell(c, letter(x) + (y + 1))).join('')}</row>`).join('')}</sheetData>${filter ? `<autoFilter ref="A1:${letter(rows[0].length - 1)}${rows.length}"/>` : ''}<pageSetup paperSize="9" orientation="${filter ? 'landscape' : 'portrait'}" fitToHeight="0"/></worksheet>`;
+
+  /* A cell is [value, look, formula]. The value is saved beside its formula, so a phone or a mail preview that can't calculate shows it too. */
+  function cell([v, look = 'text', formula], ref, style) {
+    const s = style.look(look), f = formula ? `<f>${xml(formula)}</f>` : '';
+    if (v === null || v === undefined || (v === '' && !f)) return `<c r="${ref}" s="${s}"/>`;
+    if (typeof v === 'number') return `<c r="${ref}" s="${s}">${f}<v>${Number(v.toFixed(6))}</v></c>`;
+    if (f) return `<c r="${ref}" s="${s}" t="str">${f}<v>${xml(v)}</v></c>`;
+    return `<c r="${ref}" s="${s}" t="inlineStr"><is><t${/^\s|\s$/.test(v) ? ' xml:space="preserve"' : ''}>${xml(v)}</t></is></c>`;
+  }
+
+  /* A sheet: { name, widths, rows: [{ height, cells }], merges, frozen, table, signs, breaks, charts, color, footer }.
+     `frozen` rows stay in view and are printed on every page. `table` is the row where a list with filter buttons starts.
+     Excel is told not to warn about names that look like numbers, or about running totals that leave out the days after them. */
+  function sheet(s, style, links) {
+    return cut(`<worksheet xmlns="${MAIN}" xmlns:r="${REL}"><sheetPr><tabColor rgb="FF${s.color}"/><pageSetUpPr fitToPage="1"/></sheetPr>
+      <sheetViews><sheetView showGridLines="0" workbookViewId="0">${s.frozen ? `<pane ySplit="${s.frozen}" topLeftCell="A${s.frozen + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${s.frozen + 1}" sqref="A${s.frozen + 1}"/>` : ''}</sheetView></sheetViews>
+      <sheetFormatPr defaultRowHeight="15"/><cols>${s.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(2)}" customWidth="1"/>`).join('')}</cols>
+      <sheetData>${s.rows.map(({ height, cells = [] }, y) => `<row r="${y + 1}" ht="${height}" customHeight="1">${cells.map((c, x) => cell(c, letter(x) + (y + 1), style)).join('')}</row>`).join('')}</sheetData>
+      ${s.merges?.length ? `<mergeCells count="${s.merges.length}">${s.merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}
+      ${s.signs?.length ? `<conditionalFormatting sqref="${s.signs.join(' ')}">${[['greaterThan', 'up'], ['lessThan', 'down']].map(([test, look], i) => `<cfRule type="cellIs" dxfId="${style.extra(look)}" priority="${i + 1}" operator="${test}"><formula>0</formula></cfRule>`).join('')}</conditionalFormatting>` : ''}
+      <printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToHeight="0"/>
+      <headerFooter><oddFooter>${xml(`&L&9${s.footer.replace(/&/g, '&&')}&R&9Page &P of &N`)}</oddFooter></headerFooter>
+      ${s.breaks?.length ? `<rowBreaks count="${s.breaks.length}" manualBreakCount="${s.breaks.length}">${s.breaks.map(b => `<brk id="${b}" max="16383" man="1"/>`).join('')}</rowBreaks>` : ''}
+      <ignoredErrors><ignoredError sqref="A1:${letter(s.widths.length - 1)}${s.rows.length}" numberStoredAsText="1" formulaRange="1"/></ignoredErrors>${links.drawing ? `<drawing r:id="${links.drawing}"/>` : ''}${links.table ? `<tableParts count="1"><tablePart r:id="${links.table}"/></tableParts>` : ''}</worksheet>`);
+  }
+
+  /* ----- charts -----
+     { kind: 'column' | 'bar' | 'line', title, about, box, names, series: [{ name, values, color, labels: 'all' | 'last', others }], format }
+     Names and values are places in the workbook, so a chart follows its cells when somebody corrects a number. */
+  const paint = c => `<a:solidFill><a:srgbClr val="${c}"/></a:solidFill>`, line = (c, points) => `<a:ln w="${Math.round(points * 12700)}" cap="rnd">${paint(c)}<a:round/></a:ln>`, NO_LINE = '<a:ln><a:noFill/></a:ln>';
+  const letters = (size, color, bold = 0) => `sz="${size * 100}" b="${bold}">${paint(color)}<a:latin typeface="Calibri"/>`;
+  const wording = (size, color, bold) => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr ${letters(size, color, bold)}</a:defRPr></a:pPr><a:endParaRPr lang="en-GB"/></a:p></c:txPr>`;
+  const spot = (x, y, w, h) => `<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${x}"/><c:y val="${y}"/>${w ? `<c:w val="${w}"/><c:h val="${h}"/>` : ''}</c:manualLayout></c:layout>`;
+  const place = ({ sheet, col, from, to }) => `'${sheet.replace(/'/g, "''")}'!$${letter(col)}$${from}:$${letter(col)}$${to}`;
+  const SOFT = '56655C', INK = '17211B';
+
+  function chart({ kind, title, names, series, format, nameFormat }, [w, h], read) {
+    const bar = kind === 'bar', lines = kind === 'line', n = series.length, count = names.to - names.from + 1, key = n > 1;
+    const cache = values => `<c:ptCount val="${values.length}"/>${values.map((v, i) => typeof v === 'number' || v ? `<c:pt idx="${i}"><c:v>${xml(typeof v === 'number' ? Number(v.toFixed(6)) : v)}</c:v></c:pt>` : '').join('')}`;
+    const numbers = (at, code) => `<c:numRef><c:f>${xml(place(at))}</c:f><c:numCache><c:formatCode>${xml(code)}</c:formatCode>${cache(read(at))}</c:numCache></c:numRef>`;
+    const labels = nameFormat ? numbers(names, nameFormat) : `<c:strRef><c:f>${xml(place(names))}</c:f><c:strCache>${cache(read(names))}</c:strCache></c:strRef>`;
+    const SHOW = v => `<c:showLegendKey val="0"/><c:showVal val="${v}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>`;
+    // Where two lines end close together, one number goes above and the other below.
+    const ends = series.map(s => read(s.values).at(-1) ?? 0), close = lines && n > 1 && Math.abs(ends[0] - ends[1]) < .1 * Math.max(...series.flatMap(s => read(s.values)));
+    const label = (s, i) => `<c:numFmt formatCode="${xml(format)}" sourceLinked="0"/><c:spPr><a:noFill/>${NO_LINE}</c:spPr>${wording(9, i ? SOFT : INK, i ? 0 : 1)}<c:dLblPos val="${!lines ? 'outEnd' : !close ? 'r' : ends[i] === Math.max(...ends) && !(i && ends[0] === ends[1]) ? 't' : 'b'}"/>${SHOW(1)}`;
+    const marked = (s, i) => {
+      const last = s.values.to - s.values.from;
+      const point = lines ? `<c:dPt><c:idx val="${last}"/><c:marker><c:symbol val="circle"/><c:size val="8"/><c:spPr>${paint(s.color)}${line('FFFFFF', 1.5)}</c:spPr></c:marker><c:bubble3D val="0"/></c:dPt>` : s.others ? `<c:dPt><c:idx val="${last}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr>${paint(s.color)}</c:spPr></c:dPt>` : '';
+      return point + (s.labels === 'all' ? `<c:dLbls>${label(s, i)}</c:dLbls>` : s.labels === 'last' ? `<c:dLbls><c:dLbl><c:idx val="${last}"/>${label(s, i)}</c:dLbl>${SHOW(0)}</c:dLbls>` : '');
+    };
+    // Bars are never thicker than 24 pixels, and stay two pixels apart.
+    const slot = (bar ? .77 * h : .9 * w) / count, thick = Math.min(24, Math.max(3, (slot - 2 * (n - 1)) / (n + .5)));
+    const space = Math.round(Math.min(500, Math.max(20, 100 * ((slot - 2 * (n - 1)) / thick - n))));
+    const drawn = series.map((s, i) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:v>${xml(s.name)}</c:v></c:tx><c:spPr>${lines ? line(s.color, i ? 1.75 : 2.5) : paint(s.others ?? s.color)}</c:spPr>${lines ? '<c:marker><c:symbol val="none"/></c:marker>' : '<c:invertIfNegative val="0"/>'}${marked(s, i)}<c:cat>${labels}</c:cat><c:val>${numbers(s.values, 'General')}</c:val>${lines ? '<c:smooth val="0"/>' : ''}</c:ser>`).join('');
+    // Excel would start the scale just below the smallest bar, and make small differences look large. This one always starts at zero, in about five round steps.
+    const most = Math.max(...series.flatMap(s => read(s.values)).filter(Number.isFinite), 0) || 1, unit = 10 ** Math.floor(Math.log10(most / 5)), step = [1, 2, 2.5, 5, 10].map(n => n * unit).find(n => n >= most / 5 && (n < 1 || Number.isInteger(n)));
+    // The numbers of 25 days or more would touch, so only every second, third or fifth day gets one: whichever reaches the last day, which matters most.
+    const every = bar || count < 25 ? 1 : [2, 3, 5].find(n => (count - 1) % n === 0) ?? 2;
+    const plain = series[0].labels === 'all';                         // with a number on every bar, a scale would only repeat them
+    const axis = (id, cross, at, rest) => `<c:axId val="${id}"/><c:scaling><c:orientation val="${bar && id === 1 ? 'maxMin' : 'minMax'}"/>${id === 2 ? '<c:min val="0"/>' : ''}</c:scaling><c:delete val="${id === 2 && plain ? 1 : 0}"/><c:axPos val="${at}"/>${id === 2 && !plain ? `<c:majorGridlines><c:spPr>${line('E3E9E5', .75)}</c:spPr></c:majorGridlines>` : ''}<c:numFmt formatCode="${xml(id === 1 ? nameFormat ?? 'General' : '[<10]General;#,##0')}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="${id === 1 ? 'low' : 'nextTo'}"/><c:spPr>${id === 1 ? line('B9C5BE', .75) : NO_LINE}</c:spPr>${wording(9, SOFT)}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/>${rest}`;
+    return cut(`<c:chartSpace xmlns:c="${DRAW}/chart" xmlns:a="${DRAW}/main" xmlns:r="${REL}"><c:date1904 val="0"/><c:roundedCorners val="0"/><c:chart>
+      <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr ${letters(12, INK, 1)}</a:defRPr></a:pPr><a:r><a:rPr lang="en-GB" ${letters(12, INK, 1)}</a:rPr><a:t>${xml(title)}</a:t></a:r></a:p></c:rich></c:tx>${spot(.02, .03)}<c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>
+      <c:plotArea>${spot(.015, .21, lines || bar ? .9 : .965, .77)}
+      ${lines ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${drawn}<c:marker val="1"/>` : `<c:barChart><c:barDir val="${bar ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${drawn}<c:gapWidth val="${space}"/><c:overlap val="${n > 1 ? -Math.round(200 / thick) : 0}"/>`}<c:axId val="1"/><c:axId val="2"/>${lines ? '</c:lineChart>' : '</c:barChart>'}
+      <c:catAx>${axis(1, 2, bar ? 'l' : 'b', '<c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:tickLblSkip val="' + every + '"/><c:noMultiLvlLbl val="1"/>')}</c:catAx><c:valAx>${axis(2, 1, bar ? 't' : 'l', `<c:crossBetween val="between"/><c:majorUnit val="${step}"/>`)}</c:valAx><c:spPr><a:noFill/>${NO_LINE}</c:spPr></c:plotArea>
+      ${key ? `<c:legend><c:legendPos val="t"/>${spot(.012, .115, Math.min(.95, series.reduce((n, s) => n + 6.3 * wide(s.name) + (lines ? 48 : 30), 0) / w).toFixed(3), .09)}<c:overlay val="0"/>${wording(9, SOFT)}</c:legend>` : ''}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>
+      <c:spPr>${paint('FFFFFF')}${line('D9E1DC', .75)}</c:spPr>${wording(9, SOFT)}</c:chartSpace>`);
+  }
+
+  /* Where a chart sits: { left, right } as parts of the sheet's width, { top, bottom } as rows. */
+  function drawing(s) {
+    const across = s.widths.map(pixels), total = across.reduce((a, b) => a + b);
+    const corner = (tag, part, row) => { let x = part * total, col = 0; while (x > 0 && x >= across[col]) x -= across[col++]; return `<xdr:${tag}><xdr:col>${col}</xdr:col><xdr:colOff>${Math.round(x * 9525)}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`; };
+    const size = ({ box }) => [(box.right - box.left) * total, s.rows.slice(box.top, box.bottom).reduce((h, r) => h + r.height, 0) * 4 / 3];
+    const text = cut(`<xdr:wsDr xmlns:xdr="${DRAW}/spreadsheetDrawing" xmlns:a="${DRAW}/main" xmlns:r="${REL}">${s.charts.map((c, i) => `<xdr:twoCellAnchor editAs="oneCell">${corner('from', c.box.left, c.box.top)}${corner('to', c.box.right, c.box.bottom)}
+      <xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${i + 2}" name="${xml(c.title)}" descr="${xml(c.about)}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+      <a:graphic><a:graphicData uri="${DRAW}/chart"><c:chart xmlns:c="${DRAW}/chart" r:id="rId${i + 1}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`).join('')}</xdr:wsDr>`);
+    return { text, size };
+  }
 
   const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
   const crc = b => { let c = ~0; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
@@ -694,18 +784,211 @@ const Xlsx = (() => {
     const end = record([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, indexSize], [4, at], [2, 0]]);
     return new Blob([...out, ...index, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
-  function build(sheets) {
-    const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PKG = 'http://schemas.openxmlformats.org/package/2006', CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+
+  function build({ looks, sheets }) {
+    const style = stylist(looks), parts = [], SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml', DRAWN = 'application/vnd.openxmlformats-officedocument';
+    const read = ({ sheet, col, from, to }) => sheets.find(s => s.name === sheet).rows.slice(from - 1, to).map(r => r.cells[col]?.[0]);
+    // Every part of the file says what it is, and lists the parts it uses. Those are then called rId1, rId2 and so on.
+    const add = (path, type, text, uses = []) => { parts.push({ path, type, text, uses }); return path; };
+    const book = sheets.map((s, i) => {
+      const uses = [], links = {}, use = (what, path) => { links[what] = `rId${uses.push([what, path])}`; };
+      if (s.charts?.length) {
+        const { text, size } = drawing(s);
+        const paths = s.charts.map(c => add(`xl/charts/chart${parts.filter(p => p.path.includes('/charts/')).length + 1}.xml`, `${DRAWN}.drawingml.chart+xml`, chart(c, size(c), read)));
+        use('drawing', add(`xl/drawings/drawing${i + 1}.xml`, `${DRAWN}.drawing+xml`, text, paths.map(p => ['chart', p])));
+      }
+      if (s.table) {
+        const area = `A${s.table}:${letter(s.widths.length - 1)}${s.rows.length}`, heads = s.rows[s.table - 1].cells;
+        use('table', add(`xl/tables/table${i + 1}.xml`, `${SHEET}.table+xml`, `<table xmlns="${MAIN}" id="${i + 1}" name="${s.name}" displayName="${s.name}" ref="${area}" totalsRowShown="0"><autoFilter ref="${area}"/><tableColumns count="${heads.length}">${heads.map(([name], n) => `<tableColumn id="${n + 1}" name="${xml(name)}"/>`).join('')}</tableColumns><tableStyleInfo name="Striped" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>`));
+      }
+      return ['worksheet', add(`xl/worksheets/sheet${i + 1}.xml`, `${SHEET}.worksheet+xml`, sheet(s, style, links), uses)];
+    });
+    book.push(['styles', add('xl/styles.xml', `${SHEET}.styles+xml`, style.styles())]);
+    const printed = sheets.map((s, i) => s.frozen ? `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${xml(s.name)}'!$1:$${s.frozen}</definedName>` : `<definedName name="_xlnm.Print_Area" localSheetId="${i}">'${xml(s.name)}'!$A$1:$${letter(s.widths.length - 1)}$${s.rows.length}</definedName>`).join('');
+    add('xl/workbook.xml', `${SHEET}.sheet.main+xml`, `<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>${sheets.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${printed}</definedNames><calcPr calcId="191029"/></workbook>`, book);
+
+    const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', links = uses => `${HEAD}<Relationships xmlns="${PKG}/relationships">${uses.map(([what, path], i) => `<Relationship Id="rId${i + 1}" Type="${REL}/${what}" Target="/${path}"/>`).join('')}</Relationships>`;
     return zip([
-      ['[Content_Types].xml', `${X}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CT}.worksheet+xml"/>`).join('')}</Types>`],
-      ['_rels/.rels', `${X}<Relationships xmlns="${PKG}/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-      ['xl/workbook.xml', `${X}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheets>${sheets.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
-      ['xl/_rels/workbook.xml.rels', `${X}<Relationships xmlns="${PKG}/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`],
-      ['xl/styles.xml', styles],
-      ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet(s)]),
+      ['[Content_Types].xml', `${HEAD}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${parts.map(p => `<Override PartName="/${p.path}" ContentType="${p.type}"/>`).join('')}</Types>`],
+      ['_rels/.rels', links([['officeDocument', 'xl/workbook.xml']])],
+      ...parts.flatMap(p => [[p.path, HEAD + p.text], ...(p.uses.length ? [[p.path.replace(/([^/]+)$/, '_rels/$1.rels'), links(p.uses)]] : [])]),
     ]);
   }
-  return { build };
+  return { build, letter, serial, wide, pixels };
+})();
+
+/* The Excel report: the main numbers, four charts and the tables on the first sheet, the days on the second, and the orders behind it all on the last. */
+const ExcelReport = (() => {
+  const { letter, serial, wide, pixels } = Xlsx;
+  const BAND = '12492F', LEAF = '1B7548', GREY = 'A6B3AB', INK = '17211B', SOFT = '56655C', PALE = 'EFF5F1', LINE = 'D9E1DC';
+  const YEARS = ['89BD9C', '70AB86', '569971', '3C875C', LEAF];                                         // light to dark, so the colour shows the order
+  const number = { align: 'right', indent: 1 };
+  const LOOKS = {
+    text: { color: INK, middle: true }, up: { color: '0A6632' }, down: { color: 'A8231A' }, stripe: { fill: PALE },
+    band: { fill: BAND, color: 'FFFFFF', middle: true, indent: 1 }, title: { size: 18, bold: true }, name: { size: 14, bold: true }, about: { size: 10, color: 'C7DCD0' }, flag: { bold: true, color: 'F6BF26', align: 'right' },
+    tile: { fill: PALE, color: INK, middle: true, indent: 1, align: 'left', right: ['thick', 'FFFFFF'] }, small: { size: 10, color: SOFT, indent: 1 }, figure: { size: 20, bold: true, shrink: true },
+    section: { color: BAND, size: 13, bold: true, align: 'left', indent: 1 }, strong: { bold: true }, wrap: { wrap: true }, left: { align: 'left' }, in: { align: 'left', indent: 1 },
+    head: { color: BAND, bold: true, size: 10, fill: 'DFF1E6', wrap: true, middle: true, bottom: ['thin', LEAF] }, side: number, button: { indent: 2 }, single: { wrap: false },
+    row: { color: INK, middle: true, bottom: ['thin', LINE] }, total: { color: INK, middle: true, bold: true, fill: PALE, top: ['thin', SOFT] },
+    int: { ...number, format: '#,##0;-#,##0;"–"' }, dec: { ...number, format: '#,##0.0;-#,##0.0;"–"' }, pct: { ...number, format: '+#,##0%;-#,##0%;0%' }, no: { align: 'left' },
+    day: { format: 'dd mmm yyyy', align: 'left' }, weekday: { format: 'ddd d mmm yyyy', align: 'left' }, month: { format: 'mmmm', align: 'left' },
+    tonnes: { format: '#,##0.0' }, count: { format: '#,##0' }, rs: { format: '[>=1000000]"Rs "#,##0.0,," million";"Rs "#,##0' }, million: { format: '"Rs "#,##0.0" million"' },
+  };
+  const LAST = { tonnes: '#,##0.0" last year"', count: '#,##0" last year"', rs: '[>=1000000]"Rs "#,##0.0,," million last year";"Rs "#,##0" last year"' };
+  for (const [name, format] of Object.entries(LAST)) LOOKS[`${name}Before`] = { format };
+
+  const shown = (v, format) => v === null || v === '' ? '' : format === 'pct' ? `+${Core.num(v * 100)}%` : Core.num(v, format === 'dec' ? 1 : 0);
+  // The height of a row whose text breaks at whole words, with a little room to spare: other devices have slightly wider letters.
+  const height = (text, width, size = 11) => {
+    const room = .95 * (width - 2) * 11 / size;
+    let count = 0;
+    for (const part of String(text).split('\n')) {
+      let used = Infinity;
+      for (const word of part.split(' ').map(wide)) {
+        if (used + .5 + word > room) { count += Math.max(1, Math.ceil(word / room)); used = word % room; } else used += .5 + word;
+      }
+    }
+    return 4 + Math.ceil(1.32 * size) * count;
+  };
+  const heading = c => [c.unit, wide(c.head) > 16 ? c.head.replace(/ (to|on) /, ' $1\n') : c.head].filter(Boolean).join('\n');      // "28 Dec 2026 to 3 Jan 2027" takes two lines
+  // The width for the longest of some texts. Print and other devices do not scale letters exactly, so there is 7% to spare.
+  const longest = (list, padding = 2.6) => 1.07 * Math.max(...list.flatMap(text => String(text).split('\n')).map(wide)) + padding;
+  const sum = (col, from, to, name = 'SUM(') => `${name}${letter(col)}${from}:${letter(col)}${to})`;
+
+  /* A long list. Its title, totals and headings stay in view while the rows move under them. A column is { head, look, of, sum, formula }. */
+  function list({ name, title, total, cols, rows, filter, ...rest }) {
+    const side = c => ['int', 'dec'].includes(c.look), first = 4, last = rows.length + 3, values = rows.map(x => cols.map(c => c.of(x)));
+    const text = (c, v) => typeof v !== 'number' ? v : c.look === 'day' ? '24 Dec 2026' : c.look === 'weekday' ? 'Wed 24 Dec 2026' : shown(v, c.look);
+    const all = cols.map((c, i) => c.sum ? values.reduce((n, v) => n + v[i], 0) : null), MOST = 40;
+    // Of numbers only the largest and the smallest can be the longest text, and a name counts once. Measuring every cell would take seconds with thousands of orders.
+    const measured = i => { const column = values.map(v => v[i]); return typeof column[0] === 'number' ? [Math.min, Math.max].map(pick => column.reduce((a, b) => pick(a, b))) : [...new Set(column)]; };
+    const widths = cols.map((c, i) => Math.min(MOST, Math.max(longest([c.head], filter && side(c) ? 4.6 : 3.2), longest([...measured(i), all[i] ?? ''].map(v => text(c, v))))));
+    return {
+      name, widths, frozen: 3, table: filter ? 3 : 0, ...rest, rows: [
+        { height: 30, cells: cols.map((_, i) => i ? ['', 'band'] : [title, 'band name']) },
+        { height: 20, cells: cols.map((c, i) => c.sum ? [all[i], `total ${c.look}`, sum(i, first, last, filter ? 'SUBTOTAL(109,' : 'SUM(')] : [i ? '' : total, 'total in']) },
+        { height: Math.max(...cols.map((c, i) => height(c.head, widths[i], 10))) + 3, cells: cols.map((c, i) => [c.head, `head${side(c) ? ' side' : i ? '' : ' in'}${filter ? side(c) ? ' button single' : ' single' : ''}`]) },
+        ...values.map((v, y) => ({ height: Math.max(16.5, ...cols.map((c, i) => !c.look && widths[i] === MOST ? height(v[i], MOST) : 0)), cells: cols.map((c, i) => [v[i], `${filter ? 'text' : 'row'} ${c.look ?? 'wrap left'}${i ? '' : ' in'}`, c.formula?.(y + first)]) })),
+      ],
+    };
+  }
+
+  function orders(r) {
+    return list({
+      name: 'Orders', color: SOFT, filter: true, rows: r.lines, title: `Orders ${Core.BASIS[r.basis]}: ${r.title}`, total: 'Total of the rows shown', cols: [
+        { head: 'Order no', look: 'no', of: l => l.no }, { head: `Date ${Core.BASIS[r.basis]}`, look: 'day', of: l => serial(l.date) }, { head: 'Dealer', of: l => l.dealer }, { head: 'Town', of: l => l.town }, { head: 'Product', of: l => l.product },
+        { head: 'Bag size (kg)', look: 'int', of: l => l.kg }, { head: 'Bags', look: 'int', of: l => l.bags, sum: true }, { head: 'Tonnes', look: 'dec', of: l => l.tonnes, sum: true }, { head: 'Price per bag', look: 'int', of: l => l.price }, { head: 'Value (Rs)', look: 'int', of: l => l.value, sum: true }],
+    });
+  }
+  // Last year's side of a report, if anything was sold then. In the first year of the tracker there is nothing to compare with, and an empty line in a chart would only confuse.
+  const lastYear = r => r.columns.find(k => k.key === 'year' && k.lines.length);
+
+  // The order of these columns is known to the chart of the first sheet: tonnes in D and G, running totals in F and H.
+  function dayByDay(r) {
+    const now = Core.span(r.days[0].date, r.days.at(-1).date), before = r.days[0].year && lastYear(r);
+    let run = 0, ran = 0;
+    const days = r.days.map(x => ({ ...x, run: run += x.now.tonnes, ran: ran += x.year?.tonnes ?? 0 })), short = before && heading({ head: before.label });
+    return list({
+      name: 'Day by day', color: '70AB86', rows: days, title: `Day by day: ${now}`, total: 'Total', cols: [
+        { head: 'Date', look: 'weekday', of: x => serial(x.date) }, { head: 'Orders', look: 'int', of: x => x.orders, sum: true }, { head: 'Bags', look: 'int', of: x => x.now.bags, sum: true },
+        { head: 'Tonnes', look: 'dec', of: x => x.now.tonnes, sum: true }, { head: 'Value (Rs)', look: 'int', of: x => x.now.value, sum: true }, { head: 'Running total\nof tonnes', look: 'dec', of: x => x.run, formula: y => sum(3, '$4', y) },
+        ...(before ? [{ head: `Tonnes\n${short}`, look: 'dec', of: x => x.year.tonnes, sum: true }, { head: `Running total\n${short}`, look: 'dec', of: x => x.ran, formula: y => sum(6, '$4', y) }] : [])],
+    });
+  }
+
+  function front(r) {
+    const T = Core.tables(r), five = r.kind === 'five', now = r.columns.find(k => k.key === (five ? 'y0' : 'now')), year = lastYear(r);
+    const last = Math.max(...T.map(t => t.cols.length)), rows = [], merges = [], signs = [], breaks = [], looks = {};
+    const put = (cells = [], h = 18) => rows.push({ cells, height: h });                                  // gives the number of the new row
+    const across = (cells, look) => Array.from({ length: last + 1 }, (_, i) => cells[i] ?? ['', look]);
+
+    // The names get what the longest of them needs. The numbers share the rest, in columns of one width.
+    const names = Math.min(44, Math.max(30, longest(T.flatMap(t => t.rows.map(x => x.name)))));
+    const needed = longest(T.flatMap(t => t.cols.flatMap((c, i) => [...heading(c).split('\n').filter(s => wide(s) < 16), ...[...t.rows.map(x => x.values), t.total].map(v => shown(v[i], c.format))])));
+    const width = Math.max(needed, (124 - names) / last), widths = [names, ...Array(last).fill(width)];
+
+    put(across([[`Sales report: ${r.title}`, 'band title'], ...Array(last - 1).fill(['', 'band']), [r.sample ? 'Made-up sample data' : '', 'band flag']], 'band'), 36);
+    put(across([[`${r.about} ${r.rule}`, 'band about']], 'band'), 22);
+    put([], 8);
+    const figures = (year ? [20, 32, 16, 18] : [20, 32]).map(h => put([], h));
+    put([], 10);
+    const strip = () => { const top = rows.length; for (let i = 0; i < 12; i++) put([], 15); return { top, bottom: rows.length }; };
+    const upper = strip(); put([], 8);
+    const lower = strip(); put([], 10);
+
+    // The tables. Totals and changes are formulas, so they stay right when somebody corrects a number.
+    const page = 763 / Math.min(1, 538 / (.75 * widths.reduce((n, w) => n + pixels(w), 0)));          // what fits on one sheet of A4
+    let used = rows.reduce((n, x) => n + x.height, 0);
+    const place = t => {
+      const start = rows.length;
+      put([[t.title, 'section']], 24);
+      const from = put([[t.first, 'head in'], ...t.cols.map(c => [heading(c), 'head side'])], Math.max(...t.cols.map(c => height(heading(c), width, 10)))) + 1, to = from + t.rows.length - 1;
+      const main = five && t.part !== 'steps' ? 4 : 0;                                                   // the column of this period
+      const cells = (values, y, look) => values.map((v, i) => {
+        const { format, live } = t.cols[i], at = `${look} ${format}${i === main ? ' strong' : ''}`, before = `${letter(i)}${y}`;
+        if (live) return [v === null ? '' : values[0] / values[i - 1] - 1, at, `IF(${before}=0,"",B${y}/${before}-1)`];
+        return [v ?? '', at, look === 'total' && v !== null ? sum(i + 1, from, to) : ''];
+      });
+      t.rows.forEach((x, i) => {
+        if (x.until) looks.until = { format: `mmmm"${x.until}"`, align: 'left' };
+        put([x.date ? [serial(x.date), `row in ${x.until ? 'until' : 'month'}`] : [x.name, 'row wrap in'], ...cells(x.values, from + i, 'row')], Math.max(18, height(x.name, names)));
+      });
+      const total = put([['Total', 'total in'], ...cells(t.total, to + 1, 'total')], 20), change = t.cols.findIndex(c => c.format === 'pct') + 1;
+      if (change) signs.push(`${letter(change)}${from}:${letter(change)}${total}`);
+      if (t.note) put([[t.note, 'small']], 18);
+      const tall = rows.slice(start).reduce((n, x) => n + x.height, 0);
+      if (used + tall > page) { breaks.push(start); used = 0; }                                            // rather a new page than a table cut in two
+      used += tall + 12; put([], 12);
+      return { from, to, total };
+    };
+    const at = Object.fromEntries(T.map(t => [t.part, place(t)])), sums = at[five ? 'steps' : 'products'].total;
+    rows.pop();
+
+    // The main numbers, each with last year's below it if there is one.
+    const before = L => ({ ...Core.sum(L), orders: new Set(L.map(l => l.no)).size }), was = year && before(year.lines);
+    [['Tonnes', 'tonnes', r.total.tonnes, was?.tonnes, `B${sums}`], ['Bags', 'count', r.total.bags, was?.bags, `C${sums}`], ['Value', five ? 'million' : 'rs', five ? r.total.value / 1e6 : r.total.value, was?.value, `D${sums}`], ['Orders', 'count', r.orders, was?.orders]].forEach(([label, format, value, old, formula], i) => {
+      const col = [0, 1, 3, 5][i], end = [0, 2, 4, last][i], A = letter(col), [, big, , low] = figures;
+      const lines = [[label, 'tile small'], [value, `tile figure ${format}`, formula], ...(year ? [[old ? value / old - 1 : '', 'pct tile strong', `IF(${A}${low}=0,"",${A}${big}/${A}${low}-1)`], [old, `tile small ${format}Before`]] : [])];
+      lines.forEach((c, k) => {
+        for (let x = col; x <= end; x++) rows[figures[k] - 1].cells[x] = x === col ? c : ['', c[1]];
+        if (end > col) merges.push(`${A}${figures[k]}:${letter(end)}${figures[k]}`);
+      });
+      if (year) signs.push(`${A}${figures[2]}`);
+    });
+
+    // The charts. In every one of them, green is this period and grey is last year.
+    const LEFT = { left: 0, right: .496 }, RIGHT = { left: .504, right: 1 }, TONNES = '#,##0.0;;';
+    const cells = (part, col, most = Infinity) => ({ sheet: 'Report', col, from: at[part].from, to: Math.min(at[part].to, at[part].from + most - 1) }), days = col => ({ sheet: 'Day by day', col, from: 4, to: r.days.length + 3 });
+    const both = (mine, old, labels) => [{ name: now.label, values: mine, color: LEAF, labels }, ...(year ? [{ name: year.label, values: old, color: GREY, labels: labels === 'last' && labels }] : [])];
+    const one = (values, more) => [{ name: now.label, values, color: LEAF, labels: 'all', ...more }];
+    const time = {
+      day: () => ({ kind: 'column', title: `Tonnes each day in ${Core.show(r.days[0].date, { month: 'long', year: 'numeric' })}`, names: days(0), nameFormat: 'd', series: one(days(3), { labels: 'last', others: '9CCBB0' }) }),
+      week: () => ({ kind: 'column', title: 'Tonnes day by day', names: days(0), nameFormat: 'ddd', series: both(days(3), days(6)) }),
+      month: () => ({ kind: 'line', title: 'Running total of tonnes', names: days(0), nameFormat: 'd', series: both(days(5), days(7), 'last') }),
+      year: () => ({ kind: 'column', title: 'Tonnes month by month', names: cells('steps', 0), nameFormat: 'mmm', series: both(cells('steps', 1), cells('steps', 4)) }),
+      five: () => ({ kind: 'column', title: 'Tonnes year by year', names: cells('steps', 0), series: one(cells('steps', 1)) }),
+    }[r.kind]();
+    // The largest dealers or products. They stand at the top of their table, so a chart takes its first rows: only those that sold something, unless last year is shown too.
+    const main = five ? 4 : 0, sold = part => T.find(t => t.part === part).rows.filter(x => x.values[main]).length, listed = part => at[part].to - at[part].from + 1;
+    const top = (kind, title, part, most, series, all) => { const there = all ? listed(part) : sold(part), n = Math.max(1, Math.min(most, there)); return { kind, title: there > most ? `${title}, the ${most} largest` : title, names: cells(part, 0, n), series: series(col => cells(part, col, n)) }; };
+    const compared = r.kind !== 'day' && !!year, small = Math.max(...T.find(t => t.part === 'products').rows.map(x => x.values[2])) < 1e6, unit = `in Rs ${small ? 'thousand' : 'million'}`;
+    const value = () => { const c = top('bar', '', 'products', 6, col => one(col(3)), compared); return { ...c, title: c.title ? `Value of the 6 largest by tonnes, ${unit}` : `Value by product, ${unit}`, format: small ? '#,##0,;;' : '#,##0.0,,;;' }; };
+    const charts = five ? [
+      time, { kind: 'column', title: 'Value year by year, in Rs million', names: cells('steps', 0), series: one(cells('steps', 3)) },
+      top('column', 'Tonnes by product', 'products', 4, col => r.columns.flatMap((k, i) => k.lines.length ? [{ name: k.label, values: col(i + 1), color: YEARS[i] }] : []), true), top('bar', `Tonnes by dealer in ${now.label}`, 'dealers', 10, col => one(col(5))),
+    ] : [
+      time, top('bar', 'Tonnes by dealer', 'dealers', 10, col => one(col(1))), top('bar', 'Tonnes by product', 'products', 6, col => compared ? both(col(1), col(last - 1), 'all') : one(col(1)), compared), value(),
+    ];
+    const boxes = [{ ...upper, ...LEFT }, { ...upper, ...RIGHT }, { ...lower, ...LEFT }, { ...lower, ...RIGHT }];
+    return { looks, sheet: { name: 'Report', color: LEAF, widths, rows, merges, signs, breaks, charts: charts.map((c, i) => ({ format: TONNES, box: boxes[i], about: `${c.title}. The numbers are ${c.names.sheet === 'Report' ? 'in the tables below the charts' : `on the sheet ${c.names.sheet}`}.`, ...c })) } };
+  }
+
+  // What Xlsx.build() needs to write the file.
+  function plan(r) {
+    const { looks, sheet } = front(r);
+    return { looks: { ...LOOKS, ...looks }, sheets: [sheet, ...(r.days.length ? [dayByDay(r)] : []), orders(r)].map(s => ({ ...s, footer: `Sales report: ${r.title}` })) };
+  }
+  return { plan };
 })();
 </script>
 
@@ -1189,7 +1472,7 @@ const sampleGoals = today => {
     'go-lists': () => { location.hash = 'lists'; },
     kind: el => { ui.kind = el.dataset.v; save(); draw(); },
     step: el => { ui.anchor = Core.shift(ui.kind, ui.anchor, Number(el.dataset.v)); const p = Core.period(ui.kind, ui.anchor); if (today() >= p.from && today() <= p.to) ui.anchor = today(); draw(); },
-    excel: () => { const r = current(); saveFile(`Sales report ${r.title}.xlsx`, Xlsx.build(Core.sheets(r))); },
+    excel: () => { const r = current(); saveFile(`Sales report ${r.title}.xlsx`, Xlsx.build(ExcelReport.plan(r))); },
     'add-item': () => { $('items').insertAdjacentHTML('beforeend', itemRow({})); $('items').lastElementChild.querySelector('select').focus(); showTotal(); },
     'drop-item': el => { el.closest('.item').remove(); showTotal(); },
     same: el => { const P = Core.byId(db.products); $('items').innerHTML = orderBy(el.dataset.no).items.map(it => itemRow({ ...it, price: P[it.product].price })).join(''); el.textContent = 'Filled in'; showTotal(); },      // with today's prices

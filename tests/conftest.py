@@ -173,9 +173,9 @@ class Browser:
         except Exception:
             pass
         try:
-            self.process.wait(10)
+            self.process.wait(3)
         except subprocess.TimeoutExpired:
-            self.process.kill()
+            self.process.kill()         # its profile is thrown away, so nothing is lost
 
 
 @pytest.fixture(scope="session")
@@ -183,6 +183,17 @@ def chrome(tmp_path_factory):
     browser = Browser(tmp_path_factory.mktemp("chrome"))
     yield browser
     browser.close()
+
+
+@pytest.fixture(scope="module")
+def one_page(chrome):
+    """One open page for a file of tests that only ask it questions and never change it."""
+    chrome.errors.clear()
+    chrome.size(1280)
+    chrome.open("orders")
+    yield chrome
+    chrome.js("0")
+    assert not chrome.errors, chrome.errors
 
 
 @pytest.fixture

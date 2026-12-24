@@ -12,7 +12,7 @@ Double-click `sales-tracker.html`, or use the [online copy](https://tso-sales-tr
 
 - **Dashboard.** Rings for this month's and this week's target: how much is still to go, how much that is per day, and whether it is ahead of or behind a steady pace. The third ring counts the criteria for the monthly champion and names the nearest one still open, and a list shows each of them with a progress bar. Below that is what can still help this month: orders not counted yet, and dealers who have not ordered. A chart sets the last twelve months against the same months a year earlier. The arrows show how earlier months ended.
 - **Orders.** Whatever needs something done comes first: orders not sent yet, then those waiting for head office, the longest wait on top. Take an order with one or more products, or repeat the dealer's last one at today's prices. Then prepare the approval email, record the reply (approved, approved in part, disapproved) and mark it dispatched. Each order shows what has been done and what comes next. Every change can be undone, and an approval says how far it moved the month's target.
-- **Reports.** Daily, weekly (Monday to Sunday), monthly, yearly and 5 years, by product and by dealer, compared with the period before and with last year. Each report downloads as an Excel file with a second sheet listing the orders behind the numbers.
+- **Reports.** Daily, weekly (Monday to Sunday), monthly, yearly and 5 years, by product and by dealer, compared with the period before and with last year. Each report downloads as an Excel file that is ready to print or send, with charts.
 - **Lists.** Dealers with their last order and this year's sales, products and prices, the head office email address, and backups.
 
 On a phone the menu and the New order button are at the bottom, and forms come up from below with their buttons always in view. The colours follow the device's light or dark setting.
@@ -30,6 +30,21 @@ Sales outlook suggestions, importing old Excel sheets, reading replies from the 
 - A goal is only shown as reached when it is. 99.9% is shown as 99%, never as 100%.
 - A period that is still running is compared with the same days of the earlier one: 1 to 24 December against 1 to 24 November, never against the whole month.
 - The price is copied onto the order when it is taken, so a later price change does not alter old reports.
+
+## The Excel report
+
+| Sheet | What is on it |
+|---|---|
+| Report | The main numbers next to last year's, four charts, and the same tables as on the screen. It usually prints on one or two sheets of A4, and a table that fits on one sheet is not cut in two. |
+| Day by day | Every day of the period with its orders, bags, tonnes and value, and a running total beside last year's. In daily, weekly and monthly reports. |
+| Orders | The orders behind the numbers, newest first, with filter buttons. The totals above the list are those of the rows that are shown. |
+
+- The charts follow the period: the days of a month as a running total, the months of a year, the years of five. Then come dealers and products, the largest first.
+- Totals and changes are formulas, and the charts read the cells. If a number is corrected in Excel, everything that depends on it changes too.
+- Green is this period and grey is last year. In the first year there is nothing to compare with, so the grey part is left out.
+- Every scale starts at zero, so a small difference never looks like a large one.
+
+The file is written by the page itself, in the standard format for spreadsheets (ISO/IEC 29500).
 
 ## How the data is kept
 
@@ -63,13 +78,13 @@ Get the manager's permission first. Everything is kept in one browser on one dev
 
 ## How the code is laid out
 
-`sales-tracker.html` has four script blocks: the rules (dates, stages, totals, targets, report tables), the Excel writer, the sample data, and the screens. The rules never touch the screen, so they can be tested alone and reused in a later version. `web` holds what only the online copy needs: the icons, the home screen details, the script that keeps a copy on the device, and the font's licence.
+`sales-tracker.html` has four script blocks: the rules (dates, stages, totals, targets, report tables), the Excel report (one part knows the file format, the other what goes where), the sample data, and the screens. The rules never touch the screen, so they can be tested alone and reused in a later version. `web` holds what only the online copy needs: the icons, the home screen details, the script that keeps a copy on the device, and the font's licence.
 
 Headings and large numbers are set in Barlow Semi Condensed by The Barlow Project Authors, under the [SIL Open Font License 1.1](web/font-license.txt). The letters needed are kept inside the page, so it looks the same without internet.
 
 ## Tests
 
-The tests drive the page in a hidden Chrome window with the internet switched off. One test also opens the reports in Microsoft Excel, and is skipped if Excel is not installed.
+The tests drive the page in a hidden Chrome window with the internet switched off. One test also opens every kind of report in Microsoft Excel, and is skipped if Excel is not installed.
 
 ```
 python -m pip install pytest websocket-client pywin32
@@ -86,10 +101,12 @@ python -m pytest
 | Show what needs doing first, and what comes next | `test_orders_that_need_something_come_first`, `test_order_shows_what_comes_next`, `test_email_form_leads_to_the_next_step`, `test_message_says_how_far_an_order_moved_the_month` |
 | Save typing | `test_same_order_again_takes_todays_price`, `test_first_steps_lead_to_the_first_order` |
 | Give correct totals for every period | `test_report_totals_match_a_separate_calculation` (works every total out again in Python) |
-| Compare like with like | `test_periods_are_compared_like_with_like` |
-| Show the same numbers on screen and in Excel | `test_excel_file_holds_the_same_tables_as_the_screen`, `test_opens_in_real_excel_and_matches_the_screen` |
+| Compare like with like | `test_periods_are_compared_like_with_like`, `test_each_day_is_set_against_the_same_day_a_year_earlier` |
+| Show the same numbers on screen and in Excel | `test_excel_file_holds_the_same_tables_as_the_screen`, `test_orders_behind_the_report_are_listed`, `test_days_are_listed_and_add_up` |
+| Make an Excel report that opens well, fits its columns and stays right when a number is corrected | `test_opens_in_real_excel_and_matches_the_screen`, `test_formulas_give_the_numbers_saved_beside_them`, `test_every_part_of_the_file_is_in_place`, `test_excel_file_copes_with_any_name` |
+| Draw charts that show what their titles say | `test_charts_show_the_cells_they_point_at`, `test_charts_show_what_their_titles_say`, `test_first_year_is_not_compared_with_nothing` |
 | Keep the data, and let mistakes be undone | `test_orders_are_still_there_after_closing_the_page`, `test_coming_back_keeps_what_was_typed_and_a_new_day_moves_on`, `test_no_order_is_lost_when_the_browser_loses_one_copy`, `test_two_tabs_do_not_overwrite_each_other`, `test_every_change_can_be_undone`, `test_backup_can_be_saved_and_opened_again`, `test_damaged_data_is_refused`, `test_data_saved_before_there_were_targets_still_opens` |
 | Work online without a signal, and update itself | `test_opens_and_keeps_orders_without_a_signal`, `test_opens_without_a_signal_when_one_copy_of_the_page_is_lost`, `test_kept_files_are_only_written_when_they_changed`, `test_new_version_is_shown_when_there_is_a_signal`, `test_can_be_put_on_the_home_screen` |
 | Work on a phone and a laptop | `test_nothing_is_cut_off_at_any_width`, `test_thirty_times_larger_sales_fit_too`, `test_everything_is_within_reach_on_a_phone`, `test_fields_stay_in_view_above_a_phone_keyboard` |
 | Be readable, and usable without a mouse | `test_text_is_readable_and_every_control_has_a_name`, `test_works_with_the_keyboard_alone` |
-| Stay quick with 5,000 orders | `test_five_thousand_orders_stay_quick` |
+| Stay quick with 5,000 orders, the Excel file included | `test_five_thousand_orders_stay_quick` |
