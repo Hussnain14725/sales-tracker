@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+site/
+# never put real orders in this public repository
+Sales tracker backup *.json
+*.xlsx

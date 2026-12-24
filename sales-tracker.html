@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sales tracker</title>
+<meta name="description" content="Targets, dealer orders and sales reports for a field sales officer. A prototype with made-up data.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12492f">
+<meta name="robots" content="noindex">
+<style>
+:root{
+  --bg:#fff;--field:#f1f5f2;--ink:#17211b;--soft:#56655c;--line:#d9e1dc;
+  --band:#12492f;--leaf:#1b7548;--sun:#f6bf26;--note:#ffe7a6;--note-ink:#3a2a00;
+  --good:#0a6632;--good-bg:#dff1e6;--bad:#a8231a;--bad-bg:#fbe3e0;--sheet:#fff;--track:#cde5d8;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#0f1613;--field:#18231d;--ink:#e9f0eb;--soft:#a3b4aa;--line:#2c3a32;
+  --band:#0b3523;--leaf:#4fb583;--note:#453507;--note-ink:#ffe9b3;
+  --good:#7fdba7;--good-bg:#123524;--bad:#ffa79d;--bad-bg:#46201c;--sheet:#1a2620;--track:#22402f;color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,ol,fieldset{margin:0;padding:0}
+ul,ol{list-style:none}
+fieldset{border:0}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.band{padding-inline:max(16px,calc((100vw - 1100px)/2))}
+
+/* header */
+.top{background:var(--band);color:#fff;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 28px;padding-block:12px 0}
+.top h1{font-size:26px;line-height:1.1;font-weight:700}
+.top nav{display:flex;gap:4px;margin-left:-14px}
+.top nav a{color:#fff;text-decoration:none;padding:12px 14px 20px;min-height:48px;border-bottom:4px solid transparent;font-weight:600}
+.top nav a[aria-current]{border-color:var(--sun)}
+.top .main{margin-left:auto}
+
+/* controls */
+button,.btn,input,select,textarea{font:inherit;color:inherit;min-height:44px;border-radius:8px}
+button,.btn{border:1px solid var(--line);background:var(--bg);padding:9px 16px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+button:hover,.btn:hover{border-color:var(--leaf)}
+button.main{background:var(--sun);border-color:var(--sun);color:#17211b}
+button.plain{border-color:transparent;background:none;color:var(--leaf);padding-inline:8px;margin-inline:-8px}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible,.sr:focus-visible+.btn{outline:3px solid var(--leaf);outline-offset:2px}
+.top :focus-visible{outline-color:#fff}
+::placeholder{color:var(--soft);opacity:1}
+input,select,textarea{width:100%;min-height:46px;border:1px solid var(--soft);background:var(--bg);padding:9px 12px}
+textarea{line-height:1.45;resize:vertical}
+input[type=radio]{width:20px;height:20px;min-height:0;accent-color:var(--leaf);margin:0}
+label{display:block;font-size:14px;color:var(--soft)}
+label>input,label>select,label>textarea{margin-top:4px;font-size:16px;color:var(--ink)}
+
+/* the line that matters most today */
+.notice{background:var(--note);color:var(--note-ink);padding-block:14px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.notice p{font-size:18px;flex:1 1 300px}
+.notice button{background:none;border-color:currentColor}
+
+.sample{color:var(--soft);font-size:14px;padding-block:14px 0;display:flex;flex-wrap:wrap;gap:0 16px;align-items:center}
+.sample button{min-height:32px;padding-block:2px;font-size:14px}
+main section.band{padding-block:18px 56px}
+
+/* dashboard */
+.rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 28px}
+.goal{all:unset;box-sizing:border-box;display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;align-items:center;padding:10px;margin-inline:-10px;border-radius:12px}
+button.goal{cursor:pointer}button.goal:hover{background:var(--field)}
+button.goal:focus-visible{outline:3px solid var(--leaf)}
+.goal span{display:block;color:var(--soft)}
+.goal strong{display:block;color:var(--ink);font-size:20px;line-height:1.3}
+.goal .ring{display:grid;place-items:center;color:var(--ink)}
+.ring>*{grid-area:1/1}
+.ring b{font-size:32px;font-weight:650;line-height:1}
+.ring svg{width:100%;display:block;fill:none;stroke-width:13}
+.ring circle{transform:rotate(-90deg);transform-origin:60px 60px}
+.track{stroke:var(--track)}.fill{stroke:var(--leaf);stroke-dasharray:var(--to) 100}
+.gap{stroke:var(--bg);stroke-width:8}.pace{stroke:var(--ink);stroke-width:3}
+button.goal:hover .gap{stroke:var(--field)}
+.goal .up,.criteria .up{color:var(--good);font-weight:600}
+.tip{color:var(--soft);font-size:14px;max-width:70ch}
+.cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:36px 56px;margin-top:34px}
+.rings+.tip{margin-top:14px}
+.tools h2{font-size:24px;line-height:1.3}.cols h2{font-size:22px;line-height:1.3}
+.cols>div>h2:first-child{padding-block:8px 7px}.cols .tools+.tip{margin-top:10px}
+.cols .rows~h2{margin-top:32px}.rows+.tip{margin-top:10px}.tip+button{margin-top:14px}
+.criteria{display:grid;grid-template-columns:24px minmax(0,1fr) auto;column-gap:12px;margin-top:6px}
+.criteria li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;row-gap:6px;align-items:center;border-bottom:1px solid var(--line);padding-block:14px}
+.criteria li>*{grid-column:2}.criteria li>svg{grid-area:1/1}.criteria li>span{grid-column:3;text-align:right;font-size:14px}
+.criteria li>b+span{font-size:16px}.criteria .left{color:var(--soft)}
+.criteria button{justify-self:start;min-height:36px;padding-block:4px}
+.mark{width:24px;fill:none;stroke:var(--soft);stroke-width:2}
+.mark path{stroke:var(--bg);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}.mark:has(path) circle{fill:var(--good);stroke:none}
+.bar{height:10px;border-radius:0 4px 4px 0;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;width:calc(var(--to)*1%);background:var(--leaf);border-radius:0 4px 4px 0}
+.rows li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding-block:11px}
+.rows li:has(button){padding:0}
+.rows button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;gap:16px;width:calc(100% + 16px);margin-inline:-8px;padding:11px 8px;border-radius:8px}
+.rows button:hover{background:var(--field)}.rows button:focus-visible{outline:3px solid var(--leaf)}
+.rows b{flex:none;font-weight:600}
+
+/* orders */
+.tools{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{border-radius:99px;padding:6px 14px;font-weight:500}
+.chips button[aria-pressed=true]{background:var(--leaf);border-color:var(--leaf);color:var(--bg);font-weight:600}
+.search{flex:1 1 260px;max-width:380px}
+.orders{margin-top:10px}
+.orders li{display:grid;grid-template-columns:minmax(0,1fr) 150px 170px;gap:6px 18px;align-items:center;border-bottom:1px solid var(--line);padding-block:6px}
+.orders .open{all:unset;box-sizing:border-box;cursor:pointer;display:block;padding:8px;margin-inline:-8px;border-radius:8px;width:calc(100% + 16px)}
+.orders .open:hover{background:var(--field)}
+.orders .open:focus-visible{outline:3px solid var(--leaf)}
+.orders b{font-size:17px}
+.orders .open span{display:block;overflow-wrap:anywhere}
+.orders .meta{color:var(--soft);font-size:14px}
+.orders .meta i{font-style:normal;margin-right:14px;white-space:nowrap}
+.orders li>button:last-child{width:100%}
+.stage{font-weight:600;font-size:14px;padding:4px 10px;border-radius:6px;background:var(--field);justify-self:start}
+.stage.waiting{background:var(--note);color:var(--note-ink)}
+.stage.approved,.stage.part{background:var(--good-bg);color:var(--good)}
+.stage.refused{background:var(--bad-bg);color:var(--bad)}
+.none{padding:40px 0;color:var(--soft);font-size:18px}
+.none button{margin-top:14px}
+.more{display:block;margin:18px auto 0}
+
+/* reports */
+.when{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:14px}
+.steps{display:flex;gap:6px}
+.steps button{width:44px;padding:0;font-size:20px}
+.when label{flex:0 1 190px}
+.when .main{margin-left:auto}
+.report h2{font-size:clamp(28px,5vw,40px);line-height:1.1;margin-top:26px}
+.report .about{color:var(--soft);margin-top:6px;max-width:70ch}
+.figures{display:grid;grid-template-columns:1fr 1fr 1.5fr .8fr;border-block:1px solid var(--line);margin-top:20px}
+.figures div{padding:14px 16px 14px 0}
+.figures div+div{border-left:1px solid var(--line);padding-left:16px}
+.figures strong{display:block;font-size:clamp(22px,3.6vw,34px);line-height:1.15;font-weight:650}
+.figures span{color:var(--soft);font-size:14px}
+.up{color:var(--good)}.down{color:var(--bad)}
+.report h3{font-size:20px;margin:34px 0 4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:9px 0 9px 12px;border-bottom:1px solid var(--line);font-weight:400;vertical-align:top}
+td{white-space:nowrap}
+thead th{color:var(--soft);font-size:14px;vertical-align:bottom}
+th:first-child{text-align:left;padding-left:0;width:34%}
+tbody th small{display:block;color:var(--soft);font-size:13px}
+tfoot th,tfoot td,tfoot b{font-weight:700;border-bottom:0}
+.nums{table-layout:fixed}
+.nums .now{width:28%}
+.nums thead .now{text-align:left;padding-left:40px}
+td.now div{display:flex;align-items:center;gap:10px}
+td.now b{flex:0 0 5em}
+td.now i{flex:1;height:12px}
+td.now i::before{content:"";display:block;height:100%;width:var(--w);background:var(--leaf);border-radius:0 4px 4px 0}
+details{margin-top:28px}
+summary{cursor:pointer;color:var(--leaf);font-weight:600;padding:10px 0}
+details th,details td{text-align:left;font-size:14px}
+details .n{text-align:right}
+
+/* lists */
+.lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 48px}
+.lists h2{font-size:22px}
+.lists p{color:var(--soft);font-size:14px;margin-bottom:10px}
+.line{display:grid;gap:8px;align-items:end;margin-bottom:8px}
+.line.product{grid-template-columns:minmax(0,1fr) 76px 104px 44px}
+.line.dealer{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 44px}
+.line button{padding:0;font-size:20px;min-height:46px}
+.line~.line label span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+
+/* pop-up forms */
+.criterion{display:grid;grid-template-columns:minmax(0,1fr) 140px 44px;gap:8px;align-items:end}
+.criterion button{padding:0;font-size:20px;min-height:46px}
+.criterion .own{grid-column:1/-1;margin-bottom:8px}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--sheet);color:var(--ink);padding:22px;width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+dialog::backdrop{background:rgb(8 20 13/.6)}
+dialog h2{font-size:24px;line-height:1.2}
+dialog form,dialog .stack{display:grid;gap:14px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:12px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 92px 112px 44px;gap:8px;align-items:end}
+.item button{padding:0;font-size:20px}
+.total{font-size:18px;font-weight:600}
+.err{color:var(--bad);font-weight:600}
+.err:empty{display:none}
+.ends{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.choice label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:17px;color:var(--ink)}
+.steps-done li{padding:8px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
+.steps-done span{color:var(--soft);white-space:nowrap}
+
+#toast{position:fixed;inset:auto 16px 20px;margin-inline:auto;width:fit-content;max-width:calc(100vw - 32px);background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 10px 8px 18px;display:flex;gap:14px;align-items:center;min-height:52px;z-index:9}
+#toast button{background:none;border:0;color:inherit;text-decoration:underline}
+
+@media(max-width:920px){
+  .goal{grid-template-columns:minmax(0,150px);justify-content:center;justify-items:center;gap:8px;align-content:start;text-align:center}.goal>span+span{width:max-content;max-width:100%}
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .lists{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){
+  .top{--side:clamp(6px,2.6vw,14px);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px}.top h1{font-size:23px}
+  .top nav{grid-area:2/1/auto/-1;gap:0;margin-left:calc(-1*var(--side))}.top nav a{padding:12px var(--side)}
+}
+@media(max-width:640px){
+  .rings{gap:8px}.goal{padding:6px 2px;margin-inline:0}.goal strong{font-size:17px}.goal span{font-size:14px}.goal .ring b{font-size:clamp(20px,7vw,28px)}
+  .criterion{grid-template-columns:minmax(0,1fr) 44px;border-bottom:1px solid var(--line);padding-bottom:16px}.criterion label:first-child{grid-column:1/-1}
+  .chips{gap:6px}.chips button{font-size:14px;padding-inline:11px}
+  .kinds{display:grid;grid-template-columns:repeat(5,auto)}.kinds button{padding-inline:4px}
+  .orders li{grid-template-columns:minmax(0,1fr) auto;padding-block:10px}
+  .orders .open{grid-column:1/-1}
+  .orders li>button:last-child{width:auto}
+  .when label{flex:1 1 40%}.when .main{margin-left:0;flex:1 1 40%}
+  .figures{grid-template-columns:1.2fr 1fr}
+  .figures strong{font-size:20px}
+  .figures div:nth-child(3){border-left:0;padding-left:0}
+  .figures div:nth-child(n+3){border-top:1px solid var(--line)}
+  /* Each row becomes a name with its numbers underneath, and a bar along the bottom edge. */
+  .nums,.nums>*{display:block}
+  .nums tr{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:4px 8px;padding-block:9px 11px;border-bottom:1px solid var(--line);position:relative}
+  .nums th,.nums td,.nums .now,.nums thead .now{border:0;padding:0;width:auto;text-align:right}
+  .nums thead tr{align-items:end;padding-block:0 6px}.nums thead th{font-size:13px;line-height:1.3}
+  .nums thead th:first-child{display:none}
+  .nums tbody th,.nums tfoot th{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;align-items:baseline}
+  .nums tfoot tr{border:0}
+  td.now div{display:block}
+  td.now i{position:absolute;inset:auto 0 -1px;height:4px}
+  .line.product{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}.line.dealer{grid-template-columns:minmax(0,1fr) 44px}
+  .line label:first-child{grid-column:1/-1}.line{margin-bottom:18px}
+  .product~.product label span{all:unset}
+  .two{grid-template-columns:minmax(0,1fr)}
+  .item{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}.item label:first-child{grid-column:1/-1}
+  #mail-body{height:32dvh}
+  .ends>*{flex:1 1 auto}
+}
+@media(prefers-reduced-motion:no-preference){
+  .fill[style*=from]{animation:sweep .7s ease-out}@keyframes sweep{from{stroke-dasharray:var(--from) 100}}
+  .bar i{animation:grow .7s ease-out}@keyframes grow{from{width:calc(var(--from)*1%)}}
+  #toast{animation:rise .18s ease-out}@keyframes rise{from{transform:translateY(12px);opacity:0}}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <h1>Sales tracker</h1>
+  <nav aria-label="Pages"><a href="#dashboard">Dashboard</a><a href="#orders">Orders</a><a href="#reports">Reports</a><a href="#lists">Lists</a></nav>
+  <button class="main" id="new-order" data-act="new">New order</button>
+</header>
+<main id="view"></main>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+/* ===== 1. Rules =====
+   Orders, periods and totals. Nothing here touches the screen, so it can be tested and reused. */
+const Core = (() => {
+  const pad = n => String(n).padStart(2, '0');
+
+  // Dates are plain 'YYYY-MM-DD' text in local time. toISOString() would give yesterday's date before 5 am in Pakistan.
+  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const date = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+  const make = (y, m, d) => iso(new Date(y, m, d, 12));                 // m runs 0 to 11 and may overflow
+  const addDays = (s, n) => { const d = date(s); d.setDate(d.getDate() + n); return iso(d); };
+  const daysBetween = (a, b) => Math.round((date(b) - date(a)) / 864e5);
+  const monthDays = (y, m) => new Date(y, m + 1, 0).getDate();
+  const show = (s, o = { day: 'numeric', month: 'short', year: 'numeric' }) => date(s).toLocaleDateString('en-GB', o);
+
+  /* An order keeps a list of what happened to it: sent, approved, refused, dispatched.
+     Its stage is worked out from the last event, so "undo" only has to remove that event. */
+  const STAGES = { draft: 'Not sent', waiting: 'Waiting', approved: 'Approved', part: 'Part approved', refused: 'Disapproved', dispatched: 'Dispatched' };
+  const FOLLOWS = { start: ['sent'], sent: ['approved', 'refused'], refused: ['sent'], approved: ['dispatched'], dispatched: [] };
+  const lastEvent = o => o.events[o.events.length - 1];
+  const eventOf = (o, type) => [...o.events].reverse().find(e => e.type === type);
+  function stage(o) {
+    const e = lastEvent(o);
+    if (!e) return 'draft';
+    if (e.type === 'sent') return 'waiting';
+    if (e.type === 'approved') return e.bags.every((n, i) => n === o.items[i].bags) ? 'approved' : 'part';
+    return e.type;
+  }
+  const approval = o => ['approved', 'part', 'dispatched'].includes(stage(o)) ? eventOf(o, 'approved') : null;
+  const daysWaiting = (o, today) => stage(o) === 'waiting' ? daysBetween(lastEvent(o).date, today) : null;
+
+  /* What counts as a sale, and on which day. The company's own rule is still to be confirmed, so it is a choice. */
+  const BASIS = { ordered: 'ordered', approved: 'approved', dispatched: 'dispatched' };
+  function saleDate(o, basis) {
+    if (basis === 'ordered') return o.date;
+    if (basis === 'approved') return approval(o)?.date ?? null;
+    return stage(o) === 'dispatched' ? lastEvent(o).date : null;
+  }
+  const saleBags = (o, i, basis) => basis === 'ordered' ? o.items[i].bags : approval(o)?.bags[i] ?? 0;
+
+  const byId = list => Object.fromEntries(list.map(x => [x.id, x]));
+  const packName = (p, kg = p.kg) => `${p.name} ${kg} kg`;
+  const dealerName = d => [d.name, d.town].filter(Boolean).join(', ');
+  function lines(db, basis, from, to) {
+    const P = byId(db.products), D = byId(db.dealers), out = [];
+    for (const o of db.orders) {
+      const when = saleDate(o, basis);
+      if (!when || when < from || when > to) continue;
+      o.items.forEach((it, i) => {
+        const bags = saleBags(o, i, basis);
+        if (bags) out.push({ no: o.no, date: when, dealerId: o.dealer, dealer: D[o.dealer].name, town: D[o.dealer].town, item: P[it.product].name, product: packName(P[it.product], it.kg), kg: it.kg, bags, tonnes: bags * it.kg / 1000, price: it.price, value: bags * it.price });
+      });
+    }
+    return out.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.no - a.no);
+  }
+  const sum = L => L.reduce((t, l) => ({ bags: t.bags + l.bags, tonnes: t.tonnes + l.tonnes, value: t.value + l.value }), { bags: 0, tonnes: 0, value: 0 });
+
+  const KINDS = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly', five: '5 years' };
+  function period(kind, anchor) {
+    const d = date(anchor), y = d.getFullYear(), m = d.getMonth();
+    if (kind === 'day') return { from: anchor, to: anchor };
+    if (kind === 'week') { const from = addDays(anchor, -((d.getDay() + 6) % 7)); return { from, to: addDays(from, 6) }; }   // Monday to Sunday
+    if (kind === 'month') return { from: make(y, m, 1), to: make(y, m + 1, 0) };
+    return { from: make(kind === 'five' ? y - 4 : y, 0, 1), to: make(y, 11, 31) };
+  }
+  function shift(kind, anchor, n) {
+    const d = date(anchor);
+    if (kind === 'day') return addDays(anchor, n);
+    if (kind === 'week') return addDays(period(kind, anchor).from, 7 * n);
+    if (kind === 'month') return make(d.getFullYear(), d.getMonth() + n, 1);
+    return make(d.getFullYear() + n, 0, 1);
+  }
+
+  /* An unfinished period is compared with the same days of the earlier one,
+     so 24 days of December are never set against the whole of November. */
+  function compare(kind, anchor, today) {
+    const now = period(kind, anchor), open = today >= now.from && today < now.to;
+    if (open) now.to = today;
+    const d = date(now.to), y = d.getFullYear(), m = d.getMonth();
+    const clip = (y, m) => make(y, m, Math.min(d.getDate(), monthDays(y, m)));
+    const month = (y, m) => ({ from: make(y, m, 1), to: open ? clip(y, m) : make(y, m + 1, 0) });
+    const moved = n => ({ from: addDays(now.from, -n), to: addDays(now.to, -n) });
+    if (kind === 'day') return { now, open, prev: moved(1), year: { from: clip(y - 1, m), to: clip(y - 1, m) } };
+    if (kind === 'week') return { now, open, prev: moved(7), year: moved(364) };              // 364 keeps Monday on Monday
+    if (kind === 'month') return { now, open, prev: month(y, m - 1), year: month(y - 1, m) };
+    if (kind === 'year') return { now, open, year: { from: make(y - 1, 0, 1), to: clip(y - 1, m) } };
+    return { now, open };
+  }
+
+  const MONTH = { month: 'short', year: 'numeric' };
+  function span(from, to) {
+    if (from === to) return show(from);
+    const a = date(from), b = date(to), sameYear = a.getFullYear() === b.getFullYear();
+    const first = sameYear && a.getMonth() === b.getMonth() ? { day: 'numeric' } : sameYear ? { day: 'numeric', month: 'short' } : undefined;
+    return `${show(from, first)} to ${show(to)}`;
+  }
+  function name(kind, anchor) {
+    const p = period(kind, anchor), y = date(anchor).getFullYear();
+    return kind === 'day' ? show(anchor, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      : kind === 'week' ? span(p.from, p.to)
+      : kind === 'month' ? show(anchor, { month: 'long', year: 'numeric' })
+      : kind === 'year' ? String(y) : `${y - 4} to ${y}`;
+  }
+
+  function report(db, { kind, anchor, basis }, today) {
+    const c = compare(kind, anchor, today), y = date(anchor).getFullYear();
+    // A column that covers only part of a month or year says so, because headings get read on their own.
+    const label = r => {
+      if (kind === 'day' || kind === 'week' || (kind === 'month' && c.open)) return span(r.from, r.to);
+      if (kind === 'month') return show(r.from, MONTH);
+      const year = String(date(r.from).getFullYear());
+      return r.to.endsWith('-12-31') ? year : `${year} up to ${show(r.to, { day: 'numeric', month: 'short' })}`;
+    };
+    const col = (key, r) => { const L = lines(db, basis, r.from, r.to); return { key, label: label(r), from: r.from, to: r.to, lines: L, total: sum(L) }; };
+    const columns = kind === 'five'
+      ? [4, 3, 2, 1, 0].map(n => col(`y${n}`, { from: make(y - n, 0, 1), to: n ? make(y - n, 11, 31) : c.now.to }))
+      : [col('now', c.now), ...(c.prev ? [col('prev', c.prev)] : []), col('year', c.year)];
+    const main = kind === 'five' ? 'y0' : 'now';
+    const group = keyOf => {
+      const rows = {};
+      for (const k of columns) for (const l of k.lines) {
+        const id = keyOf(l), r = rows[id] ??= { name: id, cells: Object.fromEntries(columns.map(k => [k.key, { bags: 0, tonnes: 0, value: 0 }])) };
+        for (const f of ['bags', 'tonnes', 'value']) r.cells[k.key][f] += l[f];
+      }
+      return Object.values(rows).sort((a, b) => b.cells[main].tonnes - a.cells[main].tonnes || String(a.name).localeCompare(String(b.name)));
+    };
+    // Yearly is broken down by month, and 5 years by year, each against the same days a year earlier.
+    let steps = [];
+    if (kind === 'five') steps = columns.map(k => { const b = compare('year', k.from, today).year; return { name: k.label, cells: { now: k.total, year: sum(lines(db, basis, b.from, b.to)) } }; });
+    if (kind === 'year') {
+      const month = l => date(l.date).getMonth(), found = Object.fromEntries(group(month).map(r => [r.name, r]));
+      const until = date(c.now.to).getMonth(), zero = () => ({ bags: 0, tonnes: 0, value: 0 });
+      for (let m = 0; m <= until; m++) steps.push({ name: show(make(y, m, 1), { month: 'long' }), cells: found[m]?.cells ?? { now: zero(), year: zero() } });
+      if (c.open) steps[until].name += ` up to the ${date(today).getDate()}${ordinal(date(today).getDate())}`;
+    }
+    const now = kind === 'five' ? c.now : columns[0];
+    const L = lines(db, basis, now.from, now.to);
+    const others = columns.filter(k => k.key === 'prev' || k.key === 'year').map(k => span(k.from, k.to));
+    return {
+      kind, basis, open: c.open, columns, steps,
+      title: name(kind, anchor) + (c.open ? ' so far' : ''),
+      about: `${span(now.from, now.to)}${others.length ? `, compared with ${others.join(' and ')}` : ''}. Orders count on the day they were ${BASIS[basis]}.`,
+      total: sum(L), orders: new Set(L.map(l => l.no)).size, lines: L,
+      products: group(l => l.product), dealers: group(l => dealerName({ name: l.dealer, town: l.town })),
+    };
+  }
+  const ordinal = n => n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
+
+  // Rounds the way Excel does: 838.15 gives 838.2. Left alone, JavaScript would say 838.1 and the screen would not match the file.
+  const round = (n, places = 0) => Math.sign(n) * Math.round(Math.abs(n) * 10 ** places + 1e-6) / 10 ** places + 0;     // + 0 turns -0 into 0
+  const num = (n, places = 0) => round(n, places).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
+  const change = (now, before) => before ? round(now / before - 1, 2) : null;      // 0.21 is +21%
+  const orderTotal = o => o.items.reduce((t, it) => ({ bags: t.bags + it.bags, tonnes: t.tonnes + it.bags * it.kg / 1000, value: t.value + it.bags * it.price }), { bags: 0, tonnes: 0, value: 0 });
+  const approvedTotal = o => { const a = approval(o); return orderTotal(a ? { items: o.items.map((it, i) => ({ ...it, bags: a.bags[i] })) } : o); };
+
+  /* Targets and the monthly champion.
+     A month's target is { unit, month, week }. Value is kept in Rs million, because that is how it is typed and shown.
+     A week with no target of its own gets an equal share of the month: 7 of its days.
+     A champion criterion is { id, measure, goal }, plus a product for tonnes of one product, or a name for something counted by hand. */
+  const UNITS = { tonnes: t => t.tonnes, value: t => t.value / 1e6 };
+  const MEASURES = { target: null, tonnes: 'tonnes', value: 'value', growth: 'tonnes', dealers: 'count', orders: 'count', own: 'count' };      // and the unit of each
+  const NO_GOALS = { targets: {}, champion: [], counts: {} };
+  const progress = (now, goal) => { const met = !!goal && now > goal - 1e-6; return { now, goal, met, share: goal ? now / goal : 0, short: met || !goal ? 0 : goal - now }; };
+
+  function dashboard(db, basis, today) {
+    const key = today.slice(0, 7), target = db.targets[key] ?? null, unit = target?.unit ?? 'tonnes', amount = UNITS[unit];
+    const month = period('month', today), week = period('week', today), lastYear = period('month', shift('month', today, -12));
+    const L = lines(db, basis, month.from, month.to), sold = sum(L), before = lines(db, basis, lastYear.from, lastYear.to), length = p => daysBetween(p.from, p.to) + 1;
+    // `pace` is how far a steady seller would be by the end of today.
+    const timed = (now, goal, p) => { const left = daysBetween(today, p.to) + 1; return { ...progress(now, goal), left, pace: (length(p) - left + 1) / length(p) }; };
+
+    const P = byId(db.products), different = of => new Set(L.map(of)).size;
+    const standing = c => {
+      const part = c.product ? sum(L.filter(l => l.item === P[c.product]?.name)) : sold;                             // every bag size of that product
+      const now = { target: amount(sold), tonnes: part.tonnes, value: part.value / 1e6, growth: sold.tonnes, dealers: different(l => l.dealerId), orders: different(l => l.no), own: db.counts[key]?.[c.id] ?? 0 }[c.measure];
+      const goal = c.measure === 'target' ? (target ? target.month * c.goal / 100 : null) : c.measure === 'growth' ? sum(before).tonnes * (1 + c.goal / 100) || null : c.goal;
+      return { ...progress(now, goal), criterion: c, unit: MEASURES[c.measure] ?? unit };
+    };
+
+    // Orders that are not sales yet. A disapproved order is only worth chasing in the month it was disapproved.
+    const open = { ordered: ['waiting'], approved: ['waiting', 'draft', 'refused'], dispatched: ['approved', 'waiting', 'draft', 'refused'] }[basis].map(s => {
+      const list = db.orders.filter(o => { const at = stage(o); return (at === 'part' ? 'approved' : at) === s && (s !== 'refused' || lastEvent(o).date >= month.from); });
+      return { stage: s, count: list.length, amount: list.reduce((t, o) => t + amount(approvedTotal(o)), 0) };
+    }).filter(g => g.count);
+
+    // Dealers with no order this month and none on its way, the ones who bought most in this month last year first.
+    const busy = new Set(L.map(l => l.dealerId)), last = {};
+    for (const o of db.orders) {
+      if (o.date >= month.from || ['draft', 'waiting'].includes(stage(o))) busy.add(o.dealer);
+      if (!(last[o.dealer] > o.date)) last[o.dealer] = o.date;
+    }
+    const quiet = db.dealers.filter(d => d.name && !busy.has(d.id)).map(d => ({ dealer: d, amount: amount(sum(before.filter(l => l.dealerId === d.id))), last: last[d.id] ?? '' }))
+      .sort((a, b) => b.amount - a.amount || b.last.localeCompare(a.last) || a.dealer.name.localeCompare(b.dealer.name));
+
+    return {
+      target, unit, lastYear, sold, before: sum(before), champion: db.champion.map(standing), open, quiet,
+      month: timed(amount(sold), target?.month ?? null, month),
+      week: timed(amount(sum(lines(db, basis, week.from, week.to))), target ? target.week ?? target.month * 7 / length(month) : null, week),
+      withOpen: basis === 'ordered' ? null : open.reduce((t, g) => t + g.amount, amount(sold)),
+    };
+  }
+
+  function email(db, o) {
+    const P = byId(db.products), d = byId(db.dealers)[o.dealer], t = orderTotal(o);
+    return {
+      subject: `Order ${o.no} for approval: ${dealerName(d)}`,
+      body: ['Please approve this order.', '', `Order no: ${o.no}`, `Date: ${show(o.date)}`, `Dealer: ${dealerName(d)}`, '',
+        ...o.items.map(it => `${packName(P[it.product], it.kg)}: ${num(it.bags)} bags at Rs ${num(it.price)} = Rs ${num(it.bags * it.price)}`), '',
+        `Total: ${num(t.bags)} bags, ${num(t.tonnes, 1)} tonnes, Rs ${num(t.value)}`, ...(o.note ? [`Note: ${o.note}`] : []), '', 'Thank you.'].join('\n'),
+    };
+  }
+
+  /* Checked before opening a backup or saved data, so a damaged file can never break the page. */
+  function valid(x) {
+    const day = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && iso(date(s)) === s;
+    const text = s => typeof s === 'string', whole = (n, least) => Number.isInteger(n) && n >= least, unique = l => new Set(l).size === l.length;
+    if (x?.version !== 1 || ![x.products, x.dealers, x.orders].every(Array.isArray) || !whole(x.nextNo, 1) || !text(x.headOffice)) return false;
+    const P = new Set(x.products.map(p => p?.id)), D = new Set(x.dealers.map(d => d?.id));
+    // Data saved before there were targets has none of these three.
+    const { targets, champion, counts } = { ...NO_GOALS, ...x }, above = (n, least) => Number.isFinite(n) && n > least, id = c => /^c\d+$/.test(c);
+    const months = (o, ok) => o?.constructor === Object && Object.entries(o).every(([k, v]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && v?.constructor === Object && ok(v));
+    const goals = months(targets, t => Object.hasOwn(UNITS, t.unit) && above(t.month, 0) && (t.week === null || above(t.week, 0)))
+      && months(counts, m => Object.entries(m).every(([k, n]) => id(k) && above(n, -1e-9)))
+      && Array.isArray(champion) && unique(champion.map(c => c?.id)) && champion.every(c => id(c?.id) && Object.hasOwn(MEASURES, c.measure) && above(c.goal, 0) && (c.product === undefined || P.has(c.product)) && (c.measure !== 'own' || text(c.name)));
+    return goals && x.products.every(p => /^p\d+$/.test(p?.id) && text(p.name) && p.kg > 0 && p.price >= 0) && x.dealers.every(d => /^d\d+$/.test(d?.id) && text(d.name) && text(d.town))
+      && P.size === x.products.length && D.size === x.dealers.length && unique(x.orders.map(o => o?.no))
+      && x.orders.every(o => whole(o?.no, 1) && o.no < x.nextNo && day(o.date) && D.has(o.dealer) && text(o.note) && Array.isArray(o.items) && o.items.length > 0 && Array.isArray(o.events)
+        && o.items.every(it => P.has(it?.product) && whole(it.bags, 1) && it.kg > 0 && it.price >= 0)
+        && o.events.every((e, i) => day(e?.date) && e.date >= (o.events[i - 1]?.date ?? o.date) && FOLLOWS[o.events[i - 1]?.type ?? 'start'].includes(e.type)
+          && (e.type !== 'refused' || text(e.why)) && (e.type !== 'approved' || (Array.isArray(e.bags) && e.bags.length === o.items.length && e.bags.every((n, j) => whole(n, 0) && n <= o.items[j].bags) && e.bags.some(Boolean)))));
+  }
+
+  /* The tables of a report. The screen and the Excel file are both drawn from these, so they always show the same numbers.
+     A `small` column has its own place in Excel, but sits under the name on screen. */
+  function tables(r) {
+    const C = r.columns, all = Object.fromEntries(C.map(k => [k.key, k.total]));
+    const tonnes = k => ({ head: k.label, unit: 'Tonnes, ', format: 'dec', of: c => c[k.key].tonnes });
+    const bags = { head: 'Bags', format: 'int', of: c => c.now.bags }, value = { head: 'Value (Rs)', format: 'int', of: c => c.now.value };
+    const versus = head => ({ head, format: 'pct', of: c => change(c.now.tonnes, c.year.tonnes) });
+    const table = (title, first, rows, cols, total, plain = false) => rows.length ? [{ title, first, plain, cols: cols.map(({ of, ...c }) => c), rows: rows.map(x => ({ name: x.name, values: cols.map(c => c.of(x.cells)) })), total: cols.map(c => c.of(total)) }] : [];
+    const five = r.kind === 'five', main = five ? C.map(tonnes) : [{ ...tonnes(C[0]), bar: true }, { ...bags, small: true }, { ...value, small: true }, ...C.slice(1).map(tonnes), versus('Change on last year')];
+    return [
+      ...(five ? table('Tonnes year by year', 'Year', r.steps, [{ head: 'Tonnes', format: 'dec', bar: true, of: c => c.now.tonnes }, bags, { head: 'Value (Rs million)', format: 'dec', of: c => c.now.value / 1e6 }, versus('Change on the year before')], { now: r.total, year: sum([]) }) : []),
+      ...(r.kind === 'year' ? table('Tonnes month by month', 'Month', r.steps, main, all, true) : []),
+      ...table('Tonnes by product', 'Product', r.products, main, all),
+      ...table('Tonnes by dealer', 'Dealer', r.dealers, main, all),
+    ];
+  }
+
+  /* The Excel report as plain rows. A cell is a value, or [value, style]. */
+  function sheets(r) {
+    const cells = (values, cols, bold = '') => values.map((v, i) => v === null ? ['', `${bold}text`] : [v, bold + cols[i].format]);
+    const block = t => [
+      [[t.title, 'section']],
+      [[t.first, 'head'], ...t.cols.map(c => [(c.unit ?? '') + c.head, 'head right'])],
+      ...t.rows.map(x => [[x.name, 'text'], ...cells(x.values, t.cols)]),
+      [['Total', 'bold text'], ...cells(t.total, t.cols, 'bold ')], [],
+    ];
+    return [
+      { name: 'Report', widths: [36, 14, 14, 16, 14, 14, 20], rows: [[[`Sales report: ${r.title}`, 'title']], [[r.about, 'note']], [], ...tables(r).flatMap(block)] },
+      { name: 'Orders', widths: [10, 16, 30, 18, 30, 14, 10, 12, 16, 16], filter: true, rows: [
+        ['Order no', `Date ${BASIS[r.basis]}`, 'Dealer', 'Town', 'Product', 'Bag size (kg)', 'Bags', 'Tonnes', 'Price per bag', 'Value (Rs)'].map((h, i) => [h, i < 5 ? 'head' : 'head right']),
+        ...r.lines.map(l => [[l.no, 'number'], [l.date, 'date'], l.dealer, l.town, l.product, l.kg, [l.bags, 'int'], [l.tonnes, 'dec'], [l.price, 'int'], [l.value, 'int']])] },
+    ];
+  }
+
+  return { iso, date, make, addDays, daysBetween, show, span, STAGES, BASIS, KINDS, UNITS, NO_GOALS, stage, lastEvent, eventOf, approval, daysWaiting, saleDate, lines, sum, period, shift, compare, name, report, change, round, num, orderTotal, approvedTotal, dashboard, packName, dealerName, byId, email, valid, tables, sheets };
+})();
+</script>
+
+<script>
+/* ===== 2. Excel writer =====
+   An .xlsx file is a zip of small XML files. Writing it here keeps the page to one file that works offline. */
+const Xlsx = (() => {
+  const enc = new TextEncoder();
+  const STYLE = ['text', 'title', 'section', 'note', 'head', 'head right', 'int', 'dec', 'pct', 'date', 'bold text', 'bold int', 'bold dec', 'bold pct', 'number'];
+  const xml = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const letter = n => { let s = ''; for (n++; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+  const serial = s => { const [y, m, d] = s.split('-').map(Number); return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5); };
+
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.0"/><numFmt numFmtId="165" formatCode="+0%;-0%;0%"/><numFmt numFmtId="166" formatCode="dd\\ mmm\\ yyyy"/></numFmts>
+<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="16"/><name val="Calibri"/></font><font><b/><sz val="13"/><color rgb="FF12492F"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FF56655C"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDFF1E6"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"><color rgb="FF56655C"/></top><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="${STYLE.length}">${[[0, 0], [0, 2], [0, 3], [0, 4], [0, 1, 2], [0, 1, 2, 0, 'right'], [3, 0], [164, 0], [165, 0], [166, 0, 0, 0, 'left'], [0, 1, 0, 1], [3, 1, 0, 1], [164, 1, 0, 1], [165, 1, 0, 1], [0, 0, 0, 0, 'left']]
+    .map(([f, font, fill = 0, border = 0, side]) => `<xf numFmtId="${f}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${side ? ` applyAlignment="1"><alignment horizontal="${side}" wrapText="1"/></xf>` : '/>'}`).join('')}</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+
+  function cell(c, ref) {
+    if (c === null || c === undefined) return '';
+    const [v, style = 'text'] = Array.isArray(c) ? c : [c], s = STYLE.indexOf(style);
+    if (style === 'date') return `<c r="${ref}" s="${s}"><v>${serial(v)}</v></c>`;
+    return typeof v === 'number' ? `<c r="${ref}" s="${s}"><v>${Number(v.toFixed(6))}</v></c>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
+  }
+  const sheet = ({ rows, widths, filter }) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0">${filter ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' : ''}</sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((c, x) => cell(c, letter(x) + (y + 1))).join('')}</row>`).join('')}</sheetData>${filter ? `<autoFilter ref="A1:${letter(rows[0].length - 1)}${rows.length}"/>` : ''}<pageSetup paperSize="9" orientation="${filter ? 'landscape' : 'portrait'}" fitToHeight="0"/></worksheet>`;
+
+  const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  const crc = b => { let c = ~0; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
+  const record = fields => { const v = new DataView(new ArrayBuffer(fields.reduce((n, [size]) => n + size, 0))); let at = 0; for (const [size, x] of fields) { size === 4 ? v.setUint32(at, x, true) : v.setUint16(at, x, true); at += size; } return new Uint8Array(v.buffer); };
+  function zip(files) {
+    const out = [], index = []; let at = 0, indexSize = 0;
+    for (const [path, text] of files) {
+      const name = enc.encode(path), data = enc.encode(text);
+      const same = [[2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, crc(data)], [4, data.length], [4, data.length], [2, name.length], [2, 0]];   // stored, not compressed
+      const head = record([[4, 0x04034b50], ...same]), entry = record([[4, 0x02014b50], [2, 20], ...same, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]);
+      out.push(head, name, data); index.push(entry, name);
+      at += head.length + name.length + data.length; indexSize += entry.length + name.length;
+    }
+    const end = record([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, indexSize], [4, at], [2, 0]]);
+    return new Blob([...out, ...index, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  function build(sheets) {
+    const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PKG = 'http://schemas.openxmlformats.org/package/2006', CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+    return zip([
+      ['[Content_Types].xml', `${X}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CT}.worksheet+xml"/>`).join('')}</Types>`],
+      ['_rels/.rels', `${X}<Relationships xmlns="${PKG}/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `${X}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheets>${sheets.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+      ['xl/_rels/workbook.xml.rels', `${X}<Relationships xmlns="${PKG}/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`],
+      ['xl/styles.xml', styles],
+      ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet(s)]),
+    ]);
+  }
+  return { build };
+})();
+</script>
+
+<script>
+/* ===== 3. Made-up data =====
+   Five years of invented orders, always ending today. The same date always gives the same data. */
+function sampleData(today) {
+  let seed = 20261;
+  const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const pick = list => list[Math.floor(rnd() * list.length)], between = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  const products = [
+    { id: 'p1', name: 'SOP granular', kg: 50, price: 15000 }, { id: 'p2', name: 'SOP granular', kg: 25, price: 7600 },
+    { id: 'p3', name: 'Ammonium sulphate', kg: 50, price: 4300 }, { id: 'p4', name: 'Zinc sulphate', kg: 10, price: 3200 }];
+  const dealers = [['Sunehri Fasal Traders', 'Okara'], ['Hari Bhari Agro', 'Sahiwal'], ['Naya Khet Store', 'Pakpattan'], ['Mehnat Kissan Centre', 'Depalpur'], ['Do Aaba Seeds', 'Arifwala'], ['Khushhal Zameen Agro', 'Chichawatni'], ['Subah Agri Services', 'Renala Khurd'], ['Rozgar Farm Supplies', 'Burewala'], ['Pehli Baarish Traders', 'Haveli Lakha'], ['Chaar Mausam Agro', 'Kassowal'], ['Lehlahata Khet Store', 'Gogera']].map(([name, town], i) => ({ id: `d${i + 1}`, name, town }));
+  const SEASON = { p1: [1, 1.4, 1.1, .6, .5, .7, 1, .9, .9, 1.6, 1.5, .8], p2: [.9, 1.2, 1, .7, .6, .7, 1, 1, .9, 1.4, 1.3, .8], p3: [.9, 1.2, 1.1, .8, .7, 1.1, 1.2, 1.1, .8, .9, 1.2, 1], p4: [.4, .5, .5, .5, .7, 1.4, 2, 1.4, .6, .7, .9, .5] };
+  const SIZE = { p1: 180, p2: 120, p3: 220, p4: 90 }, GROWTH = [.8, .9, .86, .95, 1], PRICE = [.6, .72, .82, .85, 1];
+  const orders = [], year = Core.date(today).getFullYear(), stop = Core.addDays(today, -9);
+  const item = (id, when, bags) => {
+    const p = products.find(p => p.id === id), d = Core.date(when), y = Math.max(0, d.getFullYear() - year + 4);
+    return { product: id, kg: p.kg, price: Math.round(p.price * PRICE[y] / 50) * 50, bags: bags ?? Math.max(10, Math.round(SIZE[id] * SEASON[id][d.getMonth()] * GROWTH[y] * (.6 + rnd() * .8) / 10) * 10) };
+  };
+  for (let i = 0; i < 60; i++) {
+    const first = Core.make(year - 4, i, 1), busy = SEASON.p1[i % 12];
+    for (let n = Math.round(5 + busy * 3 + rnd() * 2); n--;) {
+      const when = Core.addDays(first, between(0, 27));
+      if (when > stop) continue;
+      const ids = rnd() < .35 ? [pick(['p1', 'p2']), pick(['p3', 'p4'])] : [pick(['p1', 'p1', 'p2', 'p3', 'p3', 'p4'])];
+      const items = ids.map(id => item(id, when)), sent = Core.addDays(when, between(0, 1)), reply = Core.addDays(sent, between(1, 4)), luck = rnd();
+      const events = [{ type: 'sent', date: sent }];
+      if (luck < .05) events.push({ type: 'refused', date: reply, why: pick(['Old balance not cleared', 'Credit limit crossed', 'Product not in stock']) });
+      else events.push({ type: 'approved', date: reply, bags: items.map(it => luck < .14 ? Math.round(it.bags * .6 / 10) * 10 : it.bags) }, { type: 'dispatched', date: Core.addDays(reply, between(1, 3)) });
+      orders.push({ date: when, dealer: pick(dealers).id, note: '', items, events: events.filter(e => e.date <= today) });
+    }
+  }
+  // The last few days are written by hand, so every stage has something to show.
+  const day = n => Core.addDays(today, -n), sent = n => ({ type: 'sent', date: day(n) }), recent = (n, dealer, items, events, note = '') => orders.push({ date: day(n), dealer, note, items: items.map(([id, bags]) => item(id, day(n), bags)), events });
+  recent(8, 'd2', [['p1', 160]], [sent(8), { type: 'approved', date: day(6), bags: [160] }, { type: 'dispatched', date: day(4) }]);
+  recent(6, 'd5', [['p3', 300]], [sent(6)], 'Dealer wants delivery before Friday');
+  recent(5, 'd1', [['p1', 200], ['p4', 40]], [sent(5), { type: 'approved', date: day(3), bags: [200, 40] }, { type: 'dispatched', date: day(1) }]);
+  recent(4, 'd7', [['p1', 120]], [sent(4), { type: 'refused', date: day(2), why: 'Old balance not cleared' }]);
+  recent(4, 'd3', [['p3', 250]], [sent(3), { type: 'approved', date: day(1), bags: [150] }]);
+  recent(3, 'd4', [['p2', 180]], [sent(3)]);
+  recent(2, 'd8', [['p1', 140], ['p3', 100]], [sent(2), { type: 'approved', date: today, bags: [140, 100] }]);
+  recent(1, 'd6', [['p1', 220]], [sent(1)]);
+  recent(0, 'd2', [['p3', 180]], []);
+  orders.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).forEach((o, i) => { o.no = i + 1; });
+  return { version: 1, sample: true, headOffice: '', nextNo: orders.length + 1, products, dealers, orders, ...sampleGoals(today) };
+}
+const sampleGoals = today => {
+  const month = today.slice(0, 7), last = Core.shift('month', today, -1).slice(0, 7), target = { unit: 'tonnes', month: 110, week: 36 };
+  return {
+    targets: { [last]: { ...target }, [month]: target }, counts: { [last]: { c5: 4 }, [month]: { c5: 3 } },
+    champion: [{ id: 'c1', measure: 'target', goal: 100 }, { id: 'c2', measure: 'dealers', goal: 6 }, { id: 'c3', measure: 'orders', goal: 8 }, { id: 'c4', measure: 'tonnes', product: 'p1', goal: 50 }, { id: 'c5', measure: 'own', name: 'Farmer meetings', goal: 4 }],
+  };
+};
+</script>
+
+<script>
+/* ===== 4. Screens ===== */
+{
+  const KEY = 'sales-tracker-v1', PAGE = 50;
+  const $ = id => document.getElementById(id), view = $('view'), dlg = $('dlg'), toastBox = $('toast');
+  const today = () => Core.iso(new Date());
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const { num, show, STAGES } = Core, tonnes = n => num(n, 1), rs = n => `Rs ${num(n)}`, plural = (n, w) => `${num(n)} ${w}${n === 1 ? '' : 's'}`;
+  const bigRs = n => n >= 1e6 ? `Rs ${num(n / 1e6, 1)} million` : rs(n);
+  const amount = t => `${plural(t.bags, 'bag')}, ${tonnes(t.tonnes)} tonnes, ${rs(t.value)}`;
+  const EMPTY = { version: 1, sample: false, headOffice: '', nextNo: 1, products: [], dealers: [], orders: [], ...Core.NO_GOALS };
+
+  let db, ui = { stage: 'all', query: '', shown: PAGE, kind: 'month', anchor: today(), basis: 'approved' }, canStore = true, toastTimer;
+
+  /* ----- saving ----- */
+  // Data and backups saved before there were targets get empty ones, or the made-up ones if the data is made up too.
+  const complete = x => ({ ...structuredClone(x.sample ? sampleGoals(today()) : Core.NO_GOALS), ...x });
+  function load() {
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (Core.valid(s?.db)) { db = complete(s.db); if (s.kind in Core.KINDS) ui.kind = s.kind; if (s.basis in Core.BASIS) ui.basis = s.basis; } } catch { canStore = false; }
+    db ??= sampleData(today());
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ db, kind: ui.kind, basis: ui.basis })); canStore = true; } catch { canStore = false; }
+  }
+  // Every change goes through here: it saves, redraws and offers an undo.
+  function commit(message, change) {
+    const before = JSON.stringify(db);
+    change(); save(); draw();
+    toast(message, () => { db = JSON.parse(before); save(); draw(); });
+  }
+  function toast(message, undo) {
+    clearTimeout(toastTimer);
+    toastBox.innerHTML = `<span>${esc(message)}</span>${undo ? '<button id="undo">Undo</button>' : ''}`;
+    toastBox.hidden = false;
+    if (undo) $('undo').onclick = () => { toastBox.hidden = true; undo(); };
+    toastTimer = setTimeout(() => { toastBox.hidden = true; }, 8000);
+  }
+
+  /* ----- pages ----- */
+  const PAGES = { dashboard: dashboardPage, orders: ordersPage, reports: reportsPage, lists: listsPage };
+  const page = () => location.hash.slice(1) in PAGES ? location.hash.slice(1) : 'dashboard';
+  function draw() {
+    const focus = document.activeElement?.id, now = page();
+    document.querySelectorAll('.top nav a').forEach(a => a.hash === `#${now}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    view.innerHTML = PAGES[now]();
+    if (now === 'orders') drawOrders();
+    if (now === 'reports') drawReport();
+    if (focus && !dlg.open) $(focus)?.focus();
+  }
+  const sampleLine = () => (db.sample ? `<div class="band sample">This is made-up sample data. <button class="plain" id="start-empty" data-act="ask-empty">Start empty</button></div>` : '')
+    + (canStore ? '' : '<div class="band sample">This browser will not keep your changes after you close the page.</div>');
+
+  /* ----- dashboard ----- */
+  // It shows this month up to today. An earlier month is shown as it stood on its last day, because the champion is chosen after the month ends.
+  const when = () => ui.month ?? today(), monthKey = () => when().slice(0, 7);
+  // Goals are written short: 110, 68.7, or 0.75 when the goal is under ten.
+  const places = goal => goal < 10 ? 2 : 1, brief = (n, goal = n) => Core.round(n, places(goal)).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const UNIT = { tonnes: n => `${n} tonnes`, value: n => `Rs ${n} million`, count: n => n };
+  // What is left is rounded up and percentages down, and 17.97 of 18 is shown as 17.9, so nothing looks reached before it is.
+  const outOf = (p, unit) => { const k = 10 ** places(p.goal), close = !p.met && Core.round(p.now * k) >= Core.round(p.goal * k); return UNIT[unit](`${brief(close ? Math.floor(p.now * k) / k : p.now, p.goal)} of ${brief(p.goal)}`); };
+  const toGo = (n, goal, unit) => UNIT[unit](brief(Math.ceil(n * 10 ** places(goal) - 1e-6) / 10 ** places(goal), goal));
+  const percent = share => `${num(Math.floor(share * 100 + 1e-6))}%`;
+  const monthName = (s = when(), year) => show(s, { month: 'long', ...(year && { year: 'numeric' }) });
+  const criterionName = (c, lastYear) => c.measure === 'own' ? c.name : c.product ? Core.byId(db.products)[c.product]?.name
+    : { target: c.goal === 100 ? 'Month\'s target' : `${brief(c.goal)}% of the month's target`, tonnes: 'Tonnes sold', value: 'Sales value', growth: `${brief(c.goal)}% more than ${monthName(lastYear, true)}`, dealers: 'Dealers who bought', orders: ui.basis === 'ordered' ? 'Orders taken' : `Orders ${Core.BASIS[ui.basis]}` }[c.measure];
+
+  // Rings and bars move from where they last stood, so a saved reply is seen to push them forward.
+  const stood = {}, fill = (id, share) => { const to = +Math.min(100, share * 100).toFixed(2), from = stood[id] ?? 0; stood[id] = to; return `style="--from:${from};--to:${to}"`; };
+  const circle = 'cx="60" cy="60" r="52" pathLength="100"', at = pace => `transform="rotate(${(360 * pace).toFixed(1)} 60 60)"`;
+  function ring(id, text, share, pace) {
+    return `<span class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" ${circle}/><circle class="fill" ${circle} ${fill(id, share)}/>${pace ? `<path class="gap" d="M60 0v17" ${at(pace)}/><path class="pace" d="M60 0v17" ${at(pace)}/>` : ''}</svg><b>${text}</b></span>`;
+  }
+  // The champion ring has one piece for each criterion.
+  function pieces(met, all) {
+    const step = 100 / all, gap = all > 1 ? Math.min(3, step / 4) : 0;
+    return `<span class="ring"><svg viewBox="0 0 120 120" aria-hidden="true">${Array.from({ length: all }, (_, i) => `<circle class="${i < met ? 'fill' : 'track'}" ${circle} style="stroke-dasharray:${step - gap} 100;stroke-dashoffset:${-(i * step + gap / 2)}"/>`).join('') || `<circle class="track" ${circle}/>`}</svg><b>${all ? `${met}/${all}` : '–'}</b></span>`;
+  }
+  const mark = met => `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true">${met ? '<circle cx="12" cy="12" r="11"/><path d="m7 12.5 3.4 3.4L17 9"/>' : '<circle cx="12" cy="12" r="10"/>'}</svg>`;
+
+  function dashboardPage() {
+    const b = Core.dashboard(db, ui.basis, when()), { month, week, target, unit } = b, past = !!ui.month, name = monthName(), met = b.champion.filter(c => c.met).length, all = b.champion.length;
+    const goal = (id, title, p) => `<button class="goal" id="see-${id}" data-act="see" data-v="${id}">${ring(id, target ? percent(p.share) : '–', p.share, target && !p.met && !past ? p.pace : 0)}<span><strong>${title} ›</strong>${target ? `<span>${outOf(p, unit)}</span><span${p.met ? ' class="up"' : ''}>${p.met ? 'Target met' : `${toGo(p.short, p.goal, unit)} ${past ? 'short' : 'to go'}`}</span>` : `<span>${UNIT[unit](brief(p.now))}${past ? '' : ' so far'}</span>`}</span></button>`;
+    const line = !target ? `<b>No target ${past ? 'was set for' : 'for'} ${name}${past ? '' : ' yet'}.</b> Set it to see how ${past ? 'close you came' : 'far you have to go'}.`
+      : past ? `<b>${name} ended ${month.met ? 'with its target met' : `${toGo(month.short, month.goal, unit)} short of its target`}.</b> You reached ${percent(month.share)}.`
+      : month.met ? `<b>${name}'s target is met.</b>${month.left > 1 ? ` ${plural(month.left - 1, 'more day')} to add to it.` : ''}`
+      : `<b>${toGo(month.short, month.goal, unit)} to go for ${name}'s target.</b> ${month.left > 1 ? `That is ${toGo(month.short / month.left, month.goal, unit)} a day for ${month.left} days, counting today.` : 'Today is the last day.'}`;
+    return `<div class="band notice"><p>${line}</p><button id="set-target" data-act="set-target">${target ? 'Change target' : 'Set target'}</button></div>${sampleLine()}
+      <section class="band"><div class="tools"><h2>${monthName(when(), true)}</h2><div class="steps"><button id="month-back" data-act="month-step" data-v="-1" aria-label="Earlier month" ${db.orders.some(o => o.date < `${monthKey()}-01`) ? '' : 'disabled'}>‹</button><button id="month-on" data-act="month-step" data-v="1" aria-label="Later month" ${past ? '' : 'disabled'}>›</button></div></div>
+      <div class="rings">${goal('month', past ? 'Whole month' : 'This month', month)}${past ? '' : goal('week', 'This week', week)}<div class="goal">${pieces(met, all)}<span><strong>Champion</strong><span${all && met === all ? ' class="up"' : ''}>${!all ? 'No criteria yet' : met === all ? 'Every criterion met' : `${num(all - met)} ${past ? 'not met' : 'more to meet'}`}</span></span></div></div>
+      <p class="tip">${target && !past ? 'The mark on the first two rings is where a steady pace would be by tonight. ' : ''}Orders count on the day they are ${Core.BASIS[ui.basis]}. You can change that under Reports.</p>
+      <div class="cols"><div><div class="tools"><h2>Monthly champion</h2><button id="set-criteria" data-act="set-criteria">${all ? 'Change<span class="sr"> criteria</span>' : 'Add criteria'}</button></div>
+      ${all ? `<ul class="criteria">${b.champion.map(c => criterionLine(c, b.lastYear.from)).join('')}</ul>` : '<p class="tip">Add what your company looks at when it picks the champion. The tracker then shows how close you are to each one.</p>'}</div>
+      ${past ? '' : `<div>${openOrders(b, name)}${quietDealers(b, name)}</div>`}</div></section>`;
+  }
+  function criterionLine({ criterion: c, unit, ...p }, lastYear) {
+    const missing = p.goal ? '' : c.measure === 'target' ? 'Set the month\'s target first' : `Nothing was sold in ${monthName(lastYear, true)} to compare with`;
+    return `<li>${mark(p.met)}<b>${esc(criterionName(c, lastYear))}</b><span>${missing ? '' : outOf(p, unit)}</span><div class="bar"><i ${fill(c.id, p.share)}></i></div><span class="${p.met ? 'up' : 'left'}">${missing || (p.met ? 'Met' : `${toGo(p.short, p.goal, unit)} ${ui.month ? 'short' : 'to go'}`)}</span>${c.measure === 'own' ? `<button class="plain" id="count-${c.id}" data-act="count" data-id="${c.id}">Update the number</button>` : ''}</li>`;
+  }
+  function openOrders(b, name) {
+    if (!db.orders.length) return `<h2>Orders</h2>${named(db.products).length && named(db.dealers).length ? '<p class="tip">No orders yet. Record the first one with New order.</p>' : '<p class="tip">Add your products and dealers first, then record an order.</p><button id="go-lists" data-act="go-lists">Add products and dealers</button>'}`;
+    const wording = { approved: 'approved, not dispatched', waiting: 'waiting for head office', draft: 'not sent yet', refused: 'disapproved this month' }, counts = b.withOpen !== null;
+    const longest = Math.max(0, ...db.orders.map(o => Core.daysWaiting(o, today()) ?? 0));
+    return `<h2>${counts ? 'Orders not counted yet' : 'Orders'}</h2>${b.open.length ? `<ul class="rows">${b.open.map(g => `<li><button id="see-${g.stage}" data-act="show-stage" data-v="${g.stage}"><span>${num(g.count)} ${wording[g.stage]}${g.stage === 'waiting' && longest ? `, longest ${plural(longest, 'day')}` : ''} ›</span><b>${UNIT[b.unit](brief(g.amount))}</b></button></li>`).join('')}</ul>${counts ? `<p class="tip">All of them together would bring ${name} to ${UNIT[b.unit](brief(b.withOpen))}${b.target ? `, ${percent(b.withOpen / b.target.month)} of the target` : ''}.</p>` : ''}` : '<p class="tip">Nothing is waiting.</p>'}`;
+  }
+  function quietDealers(b, name) {
+    const shown = b.quiet.slice(0, 5), more = b.quiet.length - shown.length;
+    return !b.quiet.length ? '' : `<h2>No order in ${name}</h2><p class="tip">Dealers to call, with what they bought in ${monthName(b.lastYear.from, true)}.</p><ul class="rows">${shown.map(q => `<li><span>${esc(Core.dealerName(q.dealer))}</span><b>${q.amount ? UNIT[b.unit](brief(q.amount)) : q.last ? `Last order ${show(q.last)}` : 'No order yet'}</b></li>`).join('')}</ul>${more ? `<p class="tip">And ${plural(more, 'more dealer')}.</p>` : ''}`;
+  }
+
+  /* ----- orders ----- */
+  const FILTERS = [['all', 'All'], ['draft', 'Not sent'], ['waiting', 'Waiting'], ['approved', 'Approved'], ['refused', 'Disapproved'], ['dispatched', 'Dispatched']];
+  const inFilter = (o, f) => { const s = Core.stage(o); return f === 'all' || s === f || (f === 'approved' && s === 'part'); };
+  function ordersPage() {
+    const waits = db.orders.map(o => Core.daysWaiting(o, today())).filter(n => n !== null), most = Math.max(...waits);
+    const line = waits.length ? `<b>${plural(waits.length, 'order')} ${waits.length === 1 ? 'is' : 'are'} waiting for head office.</b> ${most ? `The longest has waited ${plural(most, 'day')}.` : 'Sent today.'}` : '<b>Nothing is waiting for head office.</b>';
+    return `<div class="band notice"><p>${line}</p>${waits.length && ui.stage !== 'waiting' ? '<button id="show-waiting" data-act="stage" data-v="waiting">Show them</button>' : ''}</div>${sampleLine()}
+      <section class="band"><div class="tools"><div class="chips" role="group" aria-label="Show orders by stage">${FILTERS.map(([v, t]) => `<button id="chip-${v}" data-act="stage" data-v="${v}" aria-pressed="${ui.stage === v}">${t} ${num(db.orders.filter(o => inFilter(o, v)).length)}</button>`).join('')}</div>
+      <label class="search"><span class="sr">Search orders</span><input id="query" type="search" placeholder="Search dealer, town, product or number" value="${esc(ui.query)}"></label></div><div id="order-list"></div></section>`;
+  }
+  const NEXT = { draft: ['email', 'Prepare email'], waiting: ['reply', 'Record reply'], approved: ['dispatch', 'Mark dispatched'], part: ['dispatch', 'Mark dispatched'], refused: ['edit', 'Edit and resend'] };
+  function stageText(o) {
+    const s = Core.stage(o), n = Core.daysWaiting(o, today());
+    return s === 'waiting' ? (n ? `Waiting ${plural(n, 'day')}` : 'Sent today') : STAGES[s];
+  }
+  const itemsText = o => {
+    const P = Core.byId(db.products), a = Core.approval(o);
+    return o.items.map((it, i) => `${Core.packName(P[it.product], it.kg)} × ${num(it.bags)}${a && a.bags[i] !== it.bags ? ` (${num(a.bags[i])} approved)` : ''}`).join(', ');
+  };
+  function drawOrders() {
+    const D = Core.byId(db.dealers), words = ui.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = db.orders.filter(o => inFilter(o, ui.stage) && words.every(w => `${o.no} ${D[o.dealer].name} ${D[o.dealer].town} ${itemsText(o)}`.toLowerCase().includes(w)))
+      .sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.no - a.no);
+    if (!found.length) {
+      const [text, act, label] = !db.products.length || !db.dealers.length ? ['Add your products and dealers first, then record an order.', 'go-lists', 'Add products and dealers'] : !db.orders.length ? ['No orders yet.', 'new', 'Record the first order'] : ['No orders match.', 'clear', 'Show all orders'];
+      $('order-list').innerHTML = `<div class="none"><p>${text}</p><button id="none-act" data-act="${act}">${label}</button></div>`;
+      return;
+    }
+    $('order-list').innerHTML = `<ul class="orders">${found.slice(0, ui.shown).map(o => {
+      const t = Core.orderTotal(o), s = Core.stage(o), next = NEXT[s], d = D[o.dealer];
+      return `<li><button class="open" id="open-${o.no}" data-act="open" data-no="${o.no}"><b>${esc(d.name)}</b>${d.town ? `, ${esc(d.town)}` : ''}<span>${esc(itemsText(o))}</span><span class="meta"><i>No. ${o.no}</i><i>${show(o.date)}</i><i>${tonnes(t.tonnes)} tonnes</i><i>${rs(t.value)}</i></span></button>
+        <span class="stage ${s}">${stageText(o)}</span>${next ? `<button id="next-${o.no}" data-act="${next[0]}" data-no="${o.no}">${next[1]}</button>` : `<span class="meta">${show(Core.lastEvent(o).date)}</span>`}</li>`;
+    }).join('')}</ul>${found.length > ui.shown ? `<button class="more" id="more" data-act="more">Show more (${num(found.length - ui.shown)} left)</button>` : ''}`;
+  }
+
+  /* ----- reports ----- */
+  const current = () => Core.report(db, ui, today());
+  function changeText(c) {
+    if (c === null) return '';                                             // nothing to compare with
+    if (c >= 9) return `<span class="up">${num(c + 1)} times</span>`;
+    const p = Core.round(c * 100);
+    return p ? `<span class="${p > 0 ? 'up' : 'down'}">${p > 0 ? '+' : '−'}${num(Math.abs(p))}%</span>` : '0%';
+  }
+  const FORMAT = { dec: tonnes, int: num, pct: changeText };
+  function tableHtml(t) {
+    const shown = t.cols.map((c, i) => ({ ...c, i })).filter(c => !c.small), top = Math.max(0, ...t.rows.map(x => x.values[0])) || 1;
+    const row = (name, v, total) => `<tr><th scope="row"><span>${esc(name)}</span>${t.cols[1].small && !t.plain && !total && v[1] ? `<small>${plural(v[1], 'bag')}, ${bigRs(v[2])}</small>` : ''}</th>${shown.map(c => c.bar
+      ? `<td class="now"><div><b>${FORMAT[c.format](v[c.i])}</b><i style="--w:${total ? 0 : (100 * v[c.i] / top).toFixed(1)}%"></i></div></td>`
+      : `<td>${FORMAT[c.format](v[c.i])}</td>`).join('')}</tr>`;
+    return `<h3>${t.title}</h3><table class="nums" style="--n:${shown.length}"><thead><tr><th scope="col">${t.first}</th>${shown.map(c => `<th scope="col"${c.bar ? ' class="now"' : ''}>${c.head}</th>`).join('')}</tr></thead><tbody>${t.rows.map(x => row(x.name, x.values)).join('')}</tbody><tfoot>${row('Total', t.total, true)}</tfoot></table>`;
+  }
+  function reportsPage() {
+    return `${sampleLine()}<section class="band"><div class="chips kinds" role="group" aria-label="Report type">${Object.entries(Core.KINDS).map(([v, t]) => `<button id="kind-${v}" data-act="kind" data-v="${v}" aria-pressed="${ui.kind === v}">${t}</button>`).join('')}</div>
+      <div class="when"><div class="steps"><button id="earlier" data-act="step" data-v="-1" aria-label="Earlier">‹</button><button id="later" data-act="step" data-v="1" aria-label="Later">›</button></div>
+      <label>Go to a date<input id="anchor" type="date" max="${today()}" value="${ui.anchor}"></label>
+      <label>Count an order when it is<select id="basis">${Object.entries(Core.BASIS).map(([v, t]) => `<option value="${v}" ${ui.basis === v ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label>
+      <button class="main" id="excel" data-act="excel">Download Excel</button></div>
+      <div class="report" id="report"></div></section>`;
+  }
+  // Drawn apart from the controls above it, so the date box is never replaced while someone is typing in it.
+  function drawReport() {
+    const r = current(), year = r.columns.find(k => k.key === 'year'), past = r.lines.slice(0, 100);
+    const versus = k => { const c = year ? Core.change(r.total[k], year.total[k]) : null; return c === null ? '' : c >= 9 ? `${changeText(c)} last year` : `${changeText(c)} on last year`; };
+    $('later').disabled = ui.kind === 'five' ? ui.anchor.slice(0, 4) >= today().slice(0, 4) : Core.period(ui.kind, Core.shift(ui.kind, ui.anchor, 1)).from > today();
+    $('excel').disabled = !r.lines.length;
+    $('report').innerHTML = `<h2>${esc(r.title)}</h2><p class="about">${esc(r.about)}</p>
+      ${r.lines.length ? `<div class="figures"><div><span>Tonnes</span><strong>${tonnes(r.total.tonnes)}</strong><span>${versus('tonnes')}</span></div><div><span>Bags</span><strong>${num(r.total.bags)}</strong><span>${versus('bags')}</span></div><div><span>Value</span><strong>${bigRs(r.total.value)}</strong><span>${versus('value')}</span></div><div><span>Orders</span><strong>${num(r.orders)}</strong></div></div>` : `<p class="none">No orders were ${Core.BASIS[ui.basis]} in this period.</p>`}
+      ${r.products.length ? Core.tables(r).map(tableHtml).join('') : ''}
+      ${past.length ? `<details><summary>See the orders behind these numbers</summary>${r.lines.length > past.length ? `<p class="about">The latest ${past.length} of ${num(r.lines.length)} lines. The Excel file has all of them.</p>` : ''}<div class="scroll"><table><thead><tr><th>No.</th><th>Date</th><th>Dealer</th><th>Product</th><th class="n">Bags</th><th class="n">Tonnes</th><th class="n">Value</th></tr></thead><tbody>${past.map(l => `<tr><td>${l.no}</td><td>${show(l.date)}</td><td>${esc(l.dealer)}</td><td>${esc(l.product)}</td><td class="n">${num(l.bags)}</td><td class="n">${tonnes(l.tonnes)}</td><td class="n">${rs(l.value)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
+  }
+
+  /* ----- lists ----- */
+  function listsPage() {
+    const used = { product: new Set([...db.orders.flatMap(o => o.items.map(i => i.product)), ...db.champion.map(c => c.product)]), dealer: new Set(db.orders.map(o => o.dealer)) };
+    const input = (kind, x, field, label, type = 'text') => `<label><span>${label}</span><input id="${kind}-${x.id}-${field}" data-list="${kind}s" data-id="${x.id}" data-field="${field}" type="${type}" ${type === 'number' ? 'min="1" step="any"' : ''} value="${esc(x[field])}"></label>`;
+    const remove = (kind, x) => `<button data-act="remove" data-list="${kind}s" data-id="${x.id}" id="remove-${x.id}" aria-label="Remove ${esc(x.name)}" ${used[kind].has(x.id) ? 'disabled title="Used in an order or in the champion criteria"' : ''}>×</button>`;
+    return `${sampleLine()}<section class="band lists"><div><h2>Products</h2><p>A new price only affects new orders.</p>${db.products.map(p => `<div class="line product">${input('product', p, 'name', 'Product')}${input('product', p, 'kg', 'Bag (kg)', 'number')}${input('product', p, 'price', 'Price (Rs)', 'number')}${remove('product', p)}</div>`).join('')}<button id="add-product" data-act="add-product">Add product</button></div>
+      <div><h2>Dealers</h2><p>Dealers and products already used in an order can't be removed.</p>${db.dealers.map(d => `<div class="line dealer">${input('dealer', d, 'name', 'Dealer')}${input('dealer', d, 'town', 'Town')}${remove('dealer', d)}</div>`).join('')}<button id="add-dealer" data-act="add-dealer">Add dealer</button></div>
+      <div><h2>Head office</h2><p>Order emails are addressed here.</p><label>Email address<input id="head-office" type="email" multiple value="${esc(db.headOffice)}"></label></div>
+      <div><h2>Your data</h2><p>Everything stays in this browser. Nothing is sent anywhere.</p><div class="acts"><button id="backup" data-act="backup">Save a backup</button><input id="restore" class="sr" type="file" accept=".json"><label class="btn" for="restore">Open a backup</label>${db.sample ? '<button id="empty" data-act="ask-empty">Start empty</button>' : '<button id="use-sample" data-act="ask-sample">Load sample data</button>'}</div></div></section>`;
+  }
+
+  /* ----- pop-ups ----- */
+  function openDialog(html) { dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); const first = dlg.querySelector('[autofocus]'); first?.focus(); if (first?.type === 'number') first.select(); dlg.scrollTop = 0; }
+  const closeDialog = () => dlg.close();
+  const orderBy = no => db.orders.find(o => o.no === Number(no));
+  const dealerLine = o => esc(Core.dealerName(Core.byId(db.dealers)[o.dealer]));
+  const named = list => list.filter(x => x.name);
+  const dateField = (label, min) => `<label>${label}<input id="f-date" name="date" type="date" required value="${today()}" ${min ? `min="${min}"` : ''} max="${today()}"></label>`;
+  const cancel = '<button type="button" data-act="close">Cancel</button>';
+
+  function itemRow(it) {
+    return `<div class="item"><label>Product<select name="product"><option value="">Choose a product</option>${named(db.products).map(p => `<option value="${p.id}" ${it.product === p.id ? 'selected' : ''}>${esc(Core.packName(p))}</option>`).join('')}</select></label><label>Bags<input name="bags" type="number" inputmode="numeric" min="1" step="1" required value="${it.bags || ''}"></label><label>Price per bag<input name="price" type="number" inputmode="numeric" min="0" step="any" required value="${it.product ? it.price : ''}"></label><button type="button" data-act="drop-item" aria-label="Remove this product">×</button></div>`;
+  }
+  function orderForm(o) {
+    if (!named(db.products).length || !named(db.dealers).length) { location.hash = 'lists'; return toast('Add at least one product and one dealer first.'); }
+    openDialog(`<form data-form="order" data-no="${o?.no ?? ''}" novalidate><h2 id="dlg-title">${o ? `Edit order ${o.no}` : 'New order'}</h2>
+      <div class="two"><label>Dealer<select id="f-dealer" name="dealer" required autofocus><option value="">Choose a dealer</option>${named(db.dealers).sort((a, b) => a.name.localeCompare(b.name)).map(d => `<option value="${d.id}" ${o?.dealer === d.id ? 'selected' : ''}>${esc(Core.dealerName(d))}</option>`).join('')}</select></label>
+      <label>Order date<input id="f-date" name="date" type="date" required max="${today()}" value="${o?.date ?? today()}"></label></div>
+      <div id="items" class="stack">${(o?.items ?? [{}]).map(itemRow).join('')}</div><div><button type="button" class="plain" id="add-item" data-act="add-item">Add another product</button></div>
+      <label>Note for head office (optional)<input id="f-note" name="note" value="${esc(o?.note)}"></label><p class="total" id="f-total"></p><p class="err" role="alert"></p>
+      <div class="ends"><button class="main" name="then" value="email">Save and prepare email</button><button name="then" value="">Save for later</button>${cancel}</div></form>`);
+    showTotal();
+  }
+  const readItems = form => [...form.querySelectorAll('.item')].map(r => ({ product: r.querySelector('[name=product]').value, bags: Number(r.querySelector('[name=bags]').value), price: Number(r.querySelector('[name=price]').value) })).map(it => ({ ...it, kg: Core.byId(db.products)[it.product]?.kg ?? 0 }));
+  function showTotal() {
+    $('f-total').textContent = amount(Core.orderTotal({ items: readItems(dlg) }));
+    dlg.querySelectorAll('[data-act=drop-item]').forEach((b, _, all) => { b.disabled = all.length === 1; });
+  }
+  function emailForm(o) {
+    const m = Core.email(db, o);
+    openDialog(`<form data-form="email" data-no="${o.no}" novalidate><h2 id="dlg-title">Email for order ${o.no}</h2><label>To<input id="mail-to" type="email" multiple value="${esc(db.headOffice)}" placeholder="Head office email address"></label><label>Subject<input id="mail-subject" value="${esc(m.subject)}"></label><label>Message<textarea id="mail-body" rows="12">${esc(m.body)}</textarea></label>
+      <div class="ends"><a class="btn" id="mail-open" href="#" data-act="mail">Open in email app</a><button type="button" id="mail-copy" data-act="copy">Copy message</button></div>
+      ${dateField('Sent on', Core.lastEvent(o)?.date ?? o.date)}<p class="err" role="alert"></p><div class="ends"><button class="main">I have sent it</button><button type="button" data-act="close">Not yet</button></div></form>`);
+  }
+  function replyForm(o) {
+    const P = Core.byId(db.products);
+    openDialog(`<form data-form="reply" data-no="${o.no}" novalidate><h2 id="dlg-title">Reply to order ${o.no}</h2><p>${dealerLine(o)}</p><fieldset class="choice"><legend class="sr">What did head office say?</legend>${[['approved', 'Approved in full'], ['part', 'Approved in part'], ['refused', 'Disapproved']].map(([v, t], i) => `<label><input type="radio" id="answer-${v}" name="answer" value="${v}" ${i ? '' : 'checked autofocus'}>${t}</label>`).join('')}</fieldset>
+      <div id="part-box" class="stack" hidden>${o.items.map((it, i) => `<label>${esc(Core.packName(P[it.product], it.kg))}: bags approved out of ${num(it.bags)}<input id="part-${i}" name="part" type="number" inputmode="numeric" min="0" max="${it.bags}" step="1" value="${it.bags}"></label>`).join('')}</div>
+      <label id="why-box" hidden>Reason given<input id="f-why" name="why" list="reasons"><datalist id="reasons"><option>Old balance not cleared</option><option>Credit limit crossed</option><option>Product not in stock</option><option>Price not agreed</option></datalist></label>
+      ${dateField('Reply came on', Core.lastEvent(o).date)}<p class="err" role="alert"></p><div class="ends"><button class="main">Save reply</button>${cancel}</div></form>`);
+  }
+  function dispatchForm(o) {
+    openDialog(`<form data-form="dispatch" data-no="${o.no}" novalidate><h2 id="dlg-title">Mark order ${o.no} as dispatched</h2><p>${dealerLine(o)}</p>${dateField('Dispatched on', Core.lastEvent(o).date)}<p class="err" role="alert"></p><div class="ends"><button class="main">Mark dispatched</button>${cancel}</div></form>`);
+  }
+  function details(o) {
+    const P = Core.byId(db.products), a = Core.approval(o), t = Core.orderTotal(o), s = Core.stage(o), next = NEXT[s];
+    const partly = a?.bags.some((n, i) => n !== o.items[i].bags) && Core.approvedTotal(o);
+    const wording = { sent: 'Sent to head office', approved: 'Approved', refused: 'Disapproved', dispatched: 'Dispatched' };
+    openDialog(`<div class="stack"><h2 id="dlg-title">Order ${o.no}</h2><p>${dealerLine(o)}</p><div class="scroll"><table><thead><tr><th>Product</th><th>Ordered</th>${a ? '<th>Approved</th>' : ''}<th>Price (Rs)</th></tr></thead><tbody>${o.items.map((it, i) => `<tr><th scope="row">${esc(Core.packName(P[it.product], it.kg))}</th><td>${num(it.bags)}</td>${a ? `<td>${num(a.bags[i])}</td>` : ''}<td>${num(it.price)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="total">${amount(t)}${partly ? ` ordered<br>${amount(partly)} approved` : ''}</p>${o.note ? `<p>Note: ${esc(o.note)}</p>` : ''}
+      <ol class="steps-done"><li>Order taken<span>${show(o.date)}</span></li>${o.events.map((e, i) => `<li>${e.type === 'approved' && e.bags.some((n, j) => n !== o.items[j].bags) ? 'Approved in part' : wording[e.type]}${e.why ? `: ${esc(e.why)}` : ''}<span>${show(e.date)}</span></li>`).join('')}</ol>
+      <div class="ends">${next ? `<button class="main" data-act="${next[0]}" data-no="${o.no}">${next[1]}</button>` : ''}${s === 'draft' ? `<button data-act="edit" data-no="${o.no}">Edit</button>` : ''}${o.events.length ? `<button data-act="step-back" data-no="${o.no}">Undo last step</button>` : ''}<button class="danger" data-act="delete" data-no="${o.no}">Delete order</button><button data-act="close">Close</button></div></div>`);
+  }
+  function targetForm() {
+    const t = db.targets[monthKey()], { before, lastYear } = Core.dashboard(db, ui.basis, when());
+    openDialog(`<form data-form="target" novalidate><h2 id="dlg-title">Target for ${monthName(when(), true)}</h2>${before.bags ? `<p>In ${monthName(lastYear.from, true)} you sold ${tonnes(before.tonnes)} tonnes, worth ${bigRs(before.value)}.</p>` : ''}
+      <label>Measured in<select id="f-unit" name="unit">${[['tonnes', 'Tonnes'], ['value', 'Rs million']].map(([v, l]) => `<option value="${v}" ${t?.unit === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Target for the month<input id="f-month" name="month" type="number" inputmode="decimal" min="0" step="any" value="${t?.month ?? ''}" autofocus></label>
+      <label>Target for a week (optional)<input id="f-week" name="week" type="number" inputmode="decimal" min="0" step="any" value="${t?.week ?? ''}"></label><p class="tip">Left empty, each week gets an equal share of the month.</p>
+      <p class="err" role="alert"></p><div class="ends"><button class="main">Save target</button>${cancel}</div></form>`);
+  }
+  const MEASURE = { target: ['Month\'s target', '%'], tonnes: ['Tonnes sold', 'tonnes'], value: ['Sales value', 'Rs million'], growth: ['Growth on the same month last year', '%'], dealers: ['Dealers who bought', 'dealers'], orders: ['Orders', 'orders'], own: ['Something I count myself'] };
+  const goalLabel = measure => `Goal${MEASURE[measure]?.[1] ? ` (${MEASURE[measure][1]})` : ''}`;
+  function criterionRow(c) {
+    // One choice for each product name: it covers every bag size.
+    const first = named(db.products).filter((p, i, all) => all.findIndex(q => q.name === p.name) === i), name = Core.byId(db.products)[c?.product]?.name;
+    const chosen = name ? `tonnes:${first.find(p => p.name === name)?.id}` : c?.measure, option = (v, text) => `<option value="${v}" ${v === chosen ? 'selected' : ''}>${esc(text)}</option>`;
+    return `<div class="criterion" data-id="${c?.id ?? ''}"><label>What counts<select name="measure"><option value="">Choose what counts</option>${Object.entries(MEASURE).map(([v, [text]]) => option(v, text)).join('')}${first.length ? `<optgroup label="Tonnes of one product">${first.map(p => option(`tonnes:${p.id}`, p.name)).join('')}</optgroup>` : ''}</select></label>
+      <label><span>${goalLabel(c?.measure)}</span><input name="goal" type="number" inputmode="decimal" min="0" step="any" value="${c?.goal ?? ''}"></label><button type="button" data-act="drop-criterion" aria-label="Remove this line">×</button><label class="own" ${c?.measure === 'own' ? '' : 'hidden'}>What do you count?<input name="name" value="${esc(c?.name)}"></label></div>`;
+  }
+  function criteriaForm() {
+    openDialog(`<form data-form="criteria" novalidate><h2 id="dlg-title">Monthly champion criteria</h2><p>Copy them from your company's rules. They stay the same every month until you change them.</p><div id="criteria" class="stack">${(db.champion.length ? db.champion : [null]).map(c => criterionRow(c)).join('')}</div>
+      <div><button type="button" class="plain" id="add-criterion" data-act="add-criterion">Add another</button></div><p class="err" role="alert"></p><div class="ends"><button class="main">Save criteria</button>${cancel}</div></form>`);
+  }
+  function countForm(id) {
+    const c = db.champion.find(c => c.id === id);
+    openDialog(`<form data-form="count" data-id="${id}" novalidate><h2 id="dlg-title">${esc(c.name)}</h2><label>So far in ${monthName()}, out of ${brief(c.goal)}<input id="f-count" name="count" type="number" inputmode="decimal" min="0" step="any" value="${db.counts[monthKey()]?.[id] ?? 0}" autofocus></label><p class="err" role="alert"></p><div class="ends"><button class="main">Save</button>${cancel}</div></form>`);
+  }
+  function ask(title, text, act, label) {
+    openDialog(`<div class="stack"><h2 id="dlg-title">${title}</h2><p>${text}</p><div class="ends"><button class="main" data-act="${act}">${label}</button>${cancel}</div></div>`);
+  }
+
+  /* ----- files ----- */
+  function saveFile(filename, blob) {
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+
+  /* ----- what each button does ----- */
+  const nextId = (list, letter) => letter + (Math.max(0, ...list.map(x => Number(x.id.slice(1)))) + 1);
+  const ACTS = {
+    new: () => orderForm(),
+    edit: el => orderForm(orderBy(el.dataset.no)),
+    email: el => emailForm(orderBy(el.dataset.no)),
+    reply: el => replyForm(orderBy(el.dataset.no)),
+    dispatch: el => dispatchForm(orderBy(el.dataset.no)),
+    open: el => details(orderBy(el.dataset.no)),
+    close: closeDialog,
+    stage: el => { ui.stage = el.dataset.v; ui.shown = PAGE; draw(); },
+    see: el => { ui.kind = el.dataset.v; ui.anchor = when(); save(); location.hash = 'reports'; },
+    'month-step': el => { const end = Core.period('month', Core.shift('month', when(), Number(el.dataset.v))).to; ui.month = end < today() ? end : null; draw(); },
+    'show-stage': el => { ui.stage = el.dataset.v; ui.query = ''; ui.shown = PAGE; location.hash = 'orders'; },
+    'set-target': () => targetForm(),
+    'set-criteria': () => criteriaForm(),
+    'add-criterion': () => { $('criteria').insertAdjacentHTML('beforeend', criterionRow()); $('criteria').lastElementChild.querySelector('select').focus(); },
+    'drop-criterion': el => { el.closest('.criterion').remove(); $('add-criterion').focus(); },
+    count: el => countForm(el.dataset.id),
+    clear: () => { ui.stage = 'all'; ui.query = ''; draw(); },
+    more: () => { ui.shown += PAGE; drawOrders(); },
+    'go-lists': () => { location.hash = 'lists'; },
+    kind: el => { ui.kind = el.dataset.v; save(); draw(); },
+    step: el => { ui.anchor = Core.shift(ui.kind, ui.anchor, Number(el.dataset.v)); const p = Core.period(ui.kind, ui.anchor); if (today() >= p.from && today() <= p.to) ui.anchor = today(); draw(); },
+    excel: () => { const r = current(); saveFile(`Sales report ${r.title}.xlsx`, Xlsx.build(Core.sheets(r))); },
+    'add-item': () => { $('items').insertAdjacentHTML('beforeend', itemRow({})); $('items').lastElementChild.querySelector('select').focus(); showTotal(); },
+    'drop-item': el => { el.closest('.item').remove(); showTotal(); },
+    copy: async () => {
+      const button = $('mail-copy'), box = $('mail-body');
+      let done = true;
+      try { await navigator.clipboard.writeText(box.value); } catch { box.select(); done = document.execCommand('copy'); }
+      button.textContent = done ? 'Copied' : 'Select the text and copy it';
+    },
+    'step-back': el => { const o = orderBy(el.dataset.no); closeDialog(); commit(`Order ${o.no}: last step undone`, () => o.events.pop()); },
+    delete: el => { const no = Number(el.dataset.no); closeDialog(); commit(`Order ${no} deleted`, () => { db.orders = db.orders.filter(o => o.no !== no); }); },
+    'add-product': () => { db.products.push({ id: nextId(db.products, 'p'), name: '', kg: 50, price: 0 }); save(); draw(); $(`product-${db.products.at(-1).id}-name`).focus(); },
+    'add-dealer': () => { db.dealers.push({ id: nextId(db.dealers, 'd'), name: '', town: '' }); save(); draw(); $(`dealer-${db.dealers.at(-1).id}-name`).focus(); },
+    remove: el => { const { list, id } = el.dataset; commit('Removed', () => { db[list] = db[list].filter(x => x.id !== id); }); },
+    backup: () => saveFile(`Sales tracker backup ${today()}.json`, new Blob([JSON.stringify(db)], { type: 'application/json' })),
+    'ask-empty': () => ask('Start empty?', 'This removes the sample orders, dealers and products so you can enter your own. Ask your manager before entering real company data.', 'empty', 'Start empty'),
+    'ask-sample': () => ask('Load sample data?', 'This replaces everything you have entered. Save a backup first if you want to keep it.', 'sample', 'Load sample data'),
+    empty: () => { closeDialog(); commit('Sample data removed', () => { db = structuredClone(EMPTY); ui.stage = 'all'; ui.query = ''; }); },
+    sample: () => { closeDialog(); commit('Sample data loaded', () => { db = sampleData(today()); }); },
+  };
+
+  const TOO_BIG = 'Enter the value in millions: 35 means Rs 35,000,000.', inMillions = n => n >= 1e5;
+  const FORMS = {
+    target(form) {
+      const f = new FormData(form), unit = f.get('unit'), month = Number(f.get('month')), week = f.get('week') ? Number(f.get('week')) : null;
+      if (!(month > 0)) return 'Enter a target for the month, above zero.';
+      if (unit === 'value' && inMillions(month)) return TOO_BIG;
+      if (week !== null && !(week > 0 && week <= month)) return 'The week\'s target must be above zero and not more than the month\'s. You can also leave it empty.';
+      closeDialog();
+      commit(`Target for ${monthName()} saved`, () => { db.targets[monthKey()] = { unit, month, week }; });
+    },
+    criteria(form) {
+      const list = [...form.querySelectorAll('.criterion')].map(row => {
+        const [measure, product] = row.querySelector('[name=measure]').value.split(':'), name = row.querySelector('[name=name]').value.trim();
+        return { id: row.dataset.id, measure, goal: Number(row.querySelector('[name=goal]').value), ...(product && { product }), ...(measure === 'own' && { name }) };
+      });
+      if (list.some(c => !c.measure)) return 'Choose what counts on every line, or remove the line.';
+      if (list.some(c => c.measure === 'own' && !c.name)) return 'Write what you count yourself, such as farmer meetings.';
+      if (list.some(c => !(c.goal > 0))) return 'Enter a goal above zero on every line.';
+      if (list.some(c => ['dealers', 'orders'].includes(c.measure) && !Number.isInteger(c.goal))) return 'Dealers and orders are counted in whole numbers.';
+      if (list.some(c => c.measure === 'value' && inMillions(c.goal))) return TOO_BIG;
+      closeDialog();
+      commit('Champion criteria saved', () => {
+        for (const c of list) c.id ||= nextId([...db.champion, ...list], 'c');
+        const own = new Set(list.filter(c => c.measure === 'own').map(c => c.id));
+        for (const month of Object.values(db.counts)) for (const id of Object.keys(month)) if (!own.has(id)) delete month[id];      // or a later criterion could inherit the number
+        db.champion = list;
+      });
+    },
+    count(form) {
+      const typed = new FormData(form).get('count'), id = form.dataset.id;
+      if (typed === '' || !(Number(typed) >= 0)) return 'Enter a number, zero or more.';
+      closeDialog();
+      commit(`${db.champion.find(c => c.id === id).name}: number saved`, () => { (db.counts[monthKey()] ??= {})[id] = Number(typed); });
+    },
+    order(form, then) {
+      const f = new FormData(form), items = readItems(form), date = f.get('date');
+      if (!f.get('dealer')) return 'Choose a dealer.';
+      if (!date || date > today()) return 'Enter an order date that is not in the future.';
+      if (items.some(it => !it.product)) return 'Choose a product on every line.';
+      if (items.some(it => !Number.isInteger(it.bags) || it.bags < 1)) return 'Enter the number of bags for each product, as a whole number.';
+      if (items.some(it => !(it.price >= 0))) return 'Enter a price for each product.';
+      const old = form.dataset.no ? orderBy(form.dataset.no) : null, no = old?.no ?? db.nextNo;
+      if (old && old.events.some(e => e.date < date)) return `This order was first sent on ${show(old.events[0].date)}, so its date can't be later than that.`;
+      closeDialog();
+      commit(`Order ${no} saved`, () => {
+        const o = old ?? { no, events: [] };
+        Object.assign(o, { date, dealer: f.get('dealer'), note: f.get('note').trim(), items });
+        if (!old) { db.orders.push(o); db.nextNo++; }
+      });
+      if (then === 'email') emailForm(orderBy(no));
+    },
+    email(form) {
+      const o = orderBy(form.dataset.no), date = new FormData(form).get('date'), from = Core.lastEvent(o)?.date ?? o.date;
+      if (!date || date < from || date > today()) return `The date must be between ${show(from)} and today.`;
+      closeDialog();
+      commit(`Order ${o.no} is now waiting for head office`, () => o.events.push({ type: 'sent', date }));
+    },
+    reply(form) {
+      const o = orderBy(form.dataset.no), f = new FormData(form), answer = f.get('answer'), date = f.get('date'), from = Core.lastEvent(o).date;
+      if (!date || date < from || date > today()) return `The reply date must be between ${show(from)} and today.`;
+      const bags = answer === 'part' ? f.getAll('part').map(Number) : o.items.map(it => it.bags);
+      if (bags.some((n, i) => !Number.isInteger(n) || n < 0 || n > o.items[i].bags)) return 'Approved bags must be a whole number, and not more than the number ordered.';
+      if (!bags.some(Boolean)) return 'Enter at least one approved bag, or choose Disapproved.';
+      closeDialog();
+      commit(`Order ${o.no}: reply saved`, () => o.events.push(answer === 'refused' ? { type: 'refused', date, why: f.get('why').trim() } : { type: 'approved', date, bags }));
+    },
+    dispatch(form) {
+      const o = orderBy(form.dataset.no), date = new FormData(form).get('date'), from = Core.lastEvent(o).date;
+      if (!date || date < from || date > today()) return `The date must be between ${show(from)} and today.`;
+      closeDialog();
+      commit(`Order ${o.no} marked as dispatched`, () => o.events.push({ type: 'dispatched', date }));
+    },
+  };
+
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if (el?.dataset.act === 'mail') { el.href = `mailto:${encodeURIComponent($('mail-to').value.replace(/;/g, ',').replace(/\s/g, '')).replace(/%40/g, '@').replace(/%2C/g, ',')}?subject=${encodeURIComponent($('mail-subject').value)}&body=${encodeURIComponent($('mail-body').value.replace(/\n/g, '\r\n'))}`; return; }
+    if (el) { ACTS[el.dataset.act](el); return; }
+    if (ui.month && e.target.closest('nav a[aria-current]')) { ui.month = null; draw(); }                 // Dashboard, tapped while an earlier month is shown
+    if (e.target === dlg && !dlg.querySelector('form')) {
+      const box = dlg.getBoundingClientRect();
+      if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) closeDialog();
+    }
+  });
+  document.addEventListener('submit', e => {
+    e.preventDefault();
+    const problem = FORMS[e.target.dataset.form](e.target, e.submitter?.value);
+    if (problem) e.target.querySelector('.err').textContent = problem;
+  });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'query') { ui.query = e.target.value; ui.shown = PAGE; drawOrders(); }
+    if (e.target.closest('.item')) {
+      if (e.target.name === 'product') e.target.closest('.item').querySelector('[name=price]').value = Core.byId(db.products)[e.target.value]?.price ?? '';
+      showTotal();
+    }
+    if (e.target.name === 'measure') {
+      const row = e.target.closest('.criterion'), measure = e.target.value.split(':')[0];
+      row.querySelector('.own').hidden = measure !== 'own'; row.querySelector('label span').textContent = goalLabel(measure);
+    }
+  });
+  document.addEventListener('change', async e => {
+    const el = e.target, d = el.dataset;
+    // While a year is being typed the box briefly holds dates like 0002-12-24, which are skipped.
+    if (el.id === 'anchor' && el.value >= '2000') { ui.anchor = el.value > today() ? today() : el.value; drawReport(); }
+    if (el.id === 'basis') { ui.basis = el.value; save(); draw(); }
+    if (el.id === 'head-office' || el.id === 'mail-to') { db.headOffice = el.value.trim(); save(); }
+    if (el.name === 'answer') { $('part-box').hidden = el.value !== 'part'; $('why-box').hidden = el.value !== 'refused'; }
+    if (d.list && d.field) {
+      const x = db[d.list].find(x => x.id === d.id), v = el.type === 'number' ? Number(el.value) : el.value.trim();
+      if (el.type === 'number' && !(v > 0)) { el.value = x[d.field]; return toast('Enter a number above zero.'); }
+      if (d.field === 'name' && !v && x.name) { el.value = x.name; return toast('A name is needed here.'); }
+      toastBox.hidden = true; x[d.field] = v; save();
+    }
+    if (el.id === 'restore' && el.files[0]) {
+      let data = null; try { data = JSON.parse(await el.files[0].text()); } catch { /* handled below */ }
+      el.value = '';
+      if (!Core.valid(data)) return toast('That file is not a sales tracker backup.');
+      commit('Backup opened', () => { db = complete(data); });
+    }
+  });
+  addEventListener('hashchange', () => { ui.month = null; draw(); scrollTo(0, 0); });
+  addEventListener('storage', e => { if (e.key === KEY && !dlg.open) { load(); draw(); } });          // changed in another tab
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !dlg.open) draw(); }); // a new day may have started
+
+  load(); draw();
+
+  // On a web address of its own, the page keeps a copy of itself on the device. It then opens without a signal, and can sit on the home screen like an app.
+  if (location.protocol.startsWith('http') && self.isSecureContext && navigator.serviceWorker) {
+    document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="app.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">');
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.storage?.persist?.();                        // asks the browser to keep the orders when the phone runs short of space
+  }
+}
+</script>
+</body>
+</html>

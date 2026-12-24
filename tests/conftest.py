@@ -1,0 +1,180 @@
+"""Opens sales-tracker.html in a hidden Chrome window and drives it with real clicks and typing."""
+import json
+import os
+import shutil
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+import websocket
+
+PAGE = Path(__file__).resolve().parents[1] / "sales-tracker.html"
+
+
+def chrome_path():
+    places = [os.environ.get(v, "") for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+    for place in places:
+        for name in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):
+            if place and (Path(place) / name).exists():
+                return str(Path(place) / name)
+    return shutil.which("google-chrome") or shutil.which("chromium") or pytest.skip("Chrome or Edge is needed")
+
+
+def wait_for(check, what, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            result = check()
+        except OSError:         # Chrome may still be writing the file
+            result = None
+        if result:
+            return result
+        time.sleep(0.03)
+    raise AssertionError(f"Timed out waiting for {what}")
+
+
+class Browser:
+    def __init__(self, folder):
+        self.downloads = folder / "downloads"
+        self.downloads.mkdir()
+        profile = folder / "profile"
+        self.process = subprocess.Popen(
+            [chrome_path(), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={profile}",
+             "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-extensions", "--disable-component-update", "--disable-background-networking",
+             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",        # no internet: the page has to work without it
+             "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.sent, self.errors, self.scripts = 0, [], []
+        try:
+            port_file = profile / "DevToolsActivePort"
+            port = wait_for(lambda: port_file.read_text().split("\n")[0], "Chrome to start")
+            page = wait_for(lambda: self.first_page(port), "a Chrome tab")
+            self.socket = websocket.create_connection(page["webSocketDebuggerUrl"], suppress_origin=True, timeout=30)
+        except BaseException:
+            self.process.kill()
+            raise
+        for domain in ("Page", "Runtime", "Log"):
+            self.send(f"{domain}.enable")
+        self.send("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(self.downloads))
+
+    @staticmethod
+    def first_page(port):
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5) as reply:
+            return next((t for t in json.load(reply) if t["type"] == "page"), None)
+
+    def send(self, method, **params):
+        self.sent += 1
+        self.socket.send(json.dumps({"id": self.sent, "method": method, "params": params}))
+        while True:
+            message = json.loads(self.socket.recv())
+            if message.get("method") == "Runtime.exceptionThrown":
+                self.errors.append(message["params"]["exceptionDetails"].get("exception", {}).get("description", "error"))
+            elif message.get("method") == "Log.entryAdded" and message["params"]["entry"]["level"] == "error":
+                self.errors.append(f"{message['params']['entry']['text']} {message['params']['entry'].get('url', '')}")
+            if message.get("id") == self.sent:
+                assert "error" not in message, message
+                return message["result"]
+
+    def js(self, code):
+        reply = self.send("Runtime.evaluate", expression=code, awaitPromise=True, returnByValue=True)
+        assert "exceptionDetails" not in reply, reply["exceptionDetails"]["exception"].get("description")
+        return reply["result"].get("value")
+
+    def open(self, page="", today=None, before="", keep=False, at=PAGE.as_uri()):
+        """Load the page. `today` pins the clock, `before` runs first, `keep` leaves saved data in place, `at` is another address for it."""
+        for script in self.scripts:
+            self.send("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+        clock = f"""{{ const Real = Date, at = new Real({json.dumps(today)} + 'T10:00:00').getTime();
+            Date = class extends Real {{ constructor(...a) {{ a.length ? super(...a) : super(at); }} static now() {{ return at; }} }}; }}""" if today else ""
+        clear = "" if keep else "try { localStorage.clear(); } catch {}"
+        self.send("Page.navigate", url="about:blank")
+        self.scripts = [self.send("Page.addScriptToEvaluateOnNewDocument", source=s)["identifier"] for s in (clear, clock, before) if s]
+        self.send("Page.navigate", url=at + (f"#{page}" if page else ""))
+        self.at = at
+        self.loaded()
+        if clear:       # only this once: a reload has to find what was saved
+            self.send("Page.removeScriptToEvaluateOnNewDocument", identifier=self.scripts.pop(0))
+
+    def loaded(self):
+        wait_for(lambda: self.js(f"!window.old && document.readyState === 'complete' && location.href.startsWith({json.dumps(self.at)})"), "the page to load")
+
+    def reload(self):
+        self.js("window.old = true")
+        self.send("Page.reload")
+        self.loaded()
+
+    def size(self, width, height=900, dark=False):
+        self.send("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=width < 600)
+        self.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark" if dark else "light"}])
+
+    def click(self, selector):
+        """Click the middle of the element, and fail if something else is covering it."""
+        spot = self.js(f"""(() => {{ const e = document.querySelector({json.dumps(selector)}); if (!e) return 'missing';
+            if (e.disabled) return 'disabled'; e.scrollIntoView({{ block: 'center' }}); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+            const top = document.elementFromPoint(x, y); return e.contains(top) ? [x, y] : 'covered by ' + top?.outerHTML.slice(0, 80); }})()""")
+        assert isinstance(spot, list), f"{selector} is {spot}"
+        for kind in ("mousePressed", "mouseReleased"):
+            self.send("Input.dispatchMouseEvent", type=kind, x=spot[0], y=spot[1], button="left", clickCount=1)
+
+    def go(self, page):
+        self.click(f"nav a[href='#{page}']")
+        self.arrived(page)
+
+    def arrived(self, page):
+        wait_for(lambda: self.js(f"document.querySelector('nav [aria-current]').hash === '#{page}'"), f"the {page} page")
+
+    def fill(self, selector, value):
+        kind = self.js(f"(document.querySelector({json.dumps(selector)}) ?? {{}}).type")
+        assert kind, f"{selector} is missing"
+        if kind in ("date", "select-one", "radio"):
+            self.js(f"""{{ const e = document.querySelector({json.dumps(selector)}); e.value = {json.dumps(value)};
+                e.dispatchEvent(new Event('input', {{ bubbles: true }})); e.dispatchEvent(new Event('change', {{ bubbles: true }})); }}""")
+        else:
+            self.js(f"{{ const e = document.querySelector({json.dumps(selector)}); e.focus(); e.select(); }}")
+            self.send("Input.insertText", text=str(value)) if str(value) else self.press("Delete", 46)
+            self.js("document.activeElement.dispatchEvent(new Event('change', { bubbles: true }))")
+
+    def press(self, key, code):
+        text = {"text": "\r" if key == "Enter" else key} if len(key) == 1 or key == "Enter" else {}
+        self.send("Input.dispatchKeyEvent", type="keyDown", key=key, windowsVirtualKeyCode=code, **text)
+        self.send("Input.dispatchKeyEvent", type="keyUp", key=key, windowsVirtualKeyCode=code)
+
+    def text(self, selector):
+        return self.js(f"document.querySelector({json.dumps(selector)})?.innerText")
+
+    def downloaded(self, ending):
+        found = wait_for(lambda: [f for f in self.downloads.iterdir() if f.name.endswith(ending) and f.stat().st_size], f"a {ending} file")
+        return found[0]
+
+    def close(self):
+        try:
+            self.send("Browser.close")
+        except Exception:
+            pass
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+
+
+@pytest.fixture(scope="session")
+def chrome(tmp_path_factory):
+    browser = Browser(tmp_path_factory.mktemp("chrome"))
+    yield browser
+    browser.close()
+
+
+@pytest.fixture
+def app(chrome):
+    """The page freshly opened at the orders, with sample data. Any script error fails the test."""
+    chrome.errors.clear()
+    for ending in ("*.xlsx", "*.json"):
+        for old in chrome.downloads.glob(ending):
+            old.unlink()
+    chrome.size(1280)
+    chrome.open("orders")
+    yield chrome
+    chrome.js("0")
+    assert not chrome.errors, chrome.errors
