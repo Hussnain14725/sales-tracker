@@ -4,3 +4,6 @@ site/
 # never put real orders in this public repository
 Sales tracker backup *.json
 *.xlsx
+
+# Local Netlify folder
+.netlify

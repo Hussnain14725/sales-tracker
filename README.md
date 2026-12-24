@@ -6,7 +6,7 @@ A small tool for a field sales officer: it shows how close the month's targets a
 
 ## Open it
 
-Double-click `sales-tracker.html`, or use the [online copy](https://hussnain14725.github.io/sales-tracker/). It opens in Chrome, Edge or any other recent browser.
+Double-click `sales-tracker.html`, or use the [online copy](https://tso-sales-tracker.netlify.app/). It opens in Chrome, Edge or any other recent browser.
 
 ## What it does
 
@@ -31,9 +31,17 @@ Sales outlook suggestions, importing old Excel sheets, reading replies from the 
 
 ## Online copy
 
-https://hussnain14725.github.io/sales-tracker/
+https://tso-sales-tracker.netlify.app/
 
-Every push to `main` runs the tests on GitHub, and only a version that passes all of them goes online (`.github/workflows/online.yml`). `python make_site.py` makes the same folder on your own computer, for any other web host that uses https.
+To put a new version there, run the tests, make the folder and send it with [Netlify's command-line tool](https://cli.netlify.com/):
+
+```
+python -m pytest
+python make_site.py
+netlify deploy --prod --dir site --no-build
+```
+
+`make_site.py` puts everything a web host needs into `site`, so any other host that uses https works too. Every push to `main` also runs the tests on GitHub (`.github/workflows/online.yml`).
 
 - The host only hands out the page. Orders stay in the browser of the person who types them, so a phone and a laptop each keep their own. **Lists, Save a backup** moves them from one to the other.
 - After the first visit it opens without a signal. When there is a signal it opens the newest version.
