@@ -64,7 +64,7 @@ svg.icon{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;str
 .top nav a:hover{color:var(--on)}
 .top nav a[aria-current]{background:var(--on-line);color:var(--on)}
 .top nav svg{display:none}
-#sample{font-size:14px;color:var(--on-soft);white-space:nowrap}
+#sample{font-size:14px;line-height:1.4;text-align:right;color:var(--on-soft)}
 #sample button{all:unset;box-sizing:border-box;cursor:pointer;margin-left:4px;padding:10px 6px;border-radius:8px;font-weight:600;color:var(--on);text-decoration:underline;text-underline-offset:3px}
 #new-order svg{width:20px;height:20px;stroke-width:2.6;margin-left:-3px}
 .head{padding-block:12px 26px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 400'%3E%3Cpath fill='%23fff' fill-opacity='.035' d='M930 -12 -1202 400H-1078zM930 -12 -972 400H-848zM930 -12 -742 400H-618zM930 -12 -512 400H-388zM930 -12 -282 400H-158zM930 -12 -52 400H72zM930 -12 178 400H302zM930 -12 408 400H532zM930 -12 638 400H762zM930 -12 868 400H992zM930 -12 1098 400H1222zM930 -12 1328 400H1452zM930 -12 1558 400H1682zM930 -12 1788 400H1912zM930 -12 2018 400H2142z'/%3E%3C/svg%3E");background-size:cover;background-position:right bottom}
@@ -196,7 +196,7 @@ main h2{font-size:25px}
 .figures{display:grid;grid-template-columns:1fr 1fr 1.4fr .8fr;border-bottom:1px solid var(--line)}
 .figures div{padding:2px 16px 16px 0}
 .figures div+div{border-left:1px solid var(--line);padding-left:18px}
-.figures strong{display:block;font:600 36px/1.15 var(--head)}
+.figures strong{display:block;font:600 calc(36px*var(--fit,1))/1.15 var(--head)}
 .figures span{color:var(--soft);font-size:14px}
 .up{color:var(--good)}.down{color:var(--bad)}.zero{color:var(--soft)}
 .report h3{font-size:22px;margin:34px 0 4px}
@@ -209,6 +209,7 @@ th:first-child{text-align:left;padding-left:0;width:34%}
 tbody th small{display:block;color:var(--soft);font-size:13px}
 tfoot th,tfoot td,tfoot b{font-weight:700;border-bottom:0}
 .nums{table-layout:fixed}
+.nums td{font-size:calc(16px*var(--fit,1))}
 .nums .now{width:28%}
 .nums thead .now{text-align:left;padding-left:40px}
 td.now div{display:flex;align-items:center;gap:10px}
@@ -280,8 +281,8 @@ dialog form,dialog .stack{display:grid;gap:14px}
 @media(max-width:860px){
   body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
   .top{position:static;min-height:46px;justify-content:space-between;gap:10px}.top h1{font-size:22px;white-space:nowrap}
-  .top nav{position:fixed;inset:auto 0 0;z-index:4;margin:0;gap:0;display:grid;grid-template-columns:1fr 1fr 84px 1fr 1fr;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-  .top nav a,.top nav a:hover{flex-direction:column;justify-content:center;gap:1px;height:62px;padding:0;border-radius:0;font-size:clamp(12px,3.5vw,13px);line-height:1.2;color:var(--soft)}
+  .top nav{position:fixed;inset:auto 0 0;z-index:4;margin:0;gap:0;display:grid;grid-template-columns:1.3fr .9fr 84px 1.1fr 1.1fr;background:var(--sheet);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  .top nav a,.top nav a:hover{flex-direction:column;justify-content:center;gap:1px;height:62px;padding:0;border-radius:0;font-size:clamp(12px,3.5vw,13px);font-weight:500;line-height:1.2;color:var(--soft)}
   .top nav a:nth-child(3){grid-column:4}
   .top nav a[aria-current]{background:none;color:var(--leaf)}
   .top nav svg{display:block}
@@ -309,13 +310,13 @@ dialog form,dialog .stack{display:grid;gap:14px}
   .head .key{margin-top:10px}
   main section.band{padding-block:20px 100px}
   .chart{height:226px}
-  .kinds button{font-size:clamp(14px,4.1vw,16px);padding-inline:0}
+  .kinds{grid-auto-columns:auto}.kinds button{font-size:clamp(14px,4.1vw,16px);padding-inline:0}
   .stages{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}.stages button{min-height:58px}
   .summary{grid-template-columns:minmax(0,1fr);gap:8px}.summary p{order:2}.summary #excel{grid-area:auto;order:3;margin-top:4px}
   .when label{flex:1 1 40%}
   .figures{grid-template-columns:1.15fr 1fr}
   .figures div{padding:10px 12px 10px 0}.figures div:nth-child(-n+2){padding-top:0}
-  .figures strong{font-size:27px}
+  .figures strong{font-size:calc(27px*var(--fit,1))}
   .figures div:nth-child(3){border-left:0;padding-left:0}
   .figures div:nth-child(n+3){border-top:1px solid var(--line)}
   /* Each row becomes a name with its numbers underneath, and a bar along the bottom edge. */
@@ -336,7 +337,7 @@ dialog form,dialog .stack{display:grid;gap:14px}
   #mail-body{height:26dvh}
   .ends>*{flex:1 1 auto}
 }
-@media(max-width:349px){#sample{font-size:13px}#sample button{padding-inline:3px}}
+@media(max-width:349px){.top{gap:6px}.top h1{font-size:20px}#sample{font-size:13px}#sample button{padding-inline:3px}}
 @media(max-height:340px){.names,.foot{position:static}}
 @media(prefers-reduced-motion:no-preference){
   .fill[style*=from]{animation:sweep .7s ease-out}@keyframes sweep{from{stroke-dasharray:var(--from) 100}}
@@ -1014,6 +1015,12 @@ const sampleGoals = today => {
       <section class="band"><div id="figures"></div><div class="when"><label>Go to a date<input id="anchor" type="date" max="${today()}" value="${ui.anchor}"></label>
       <label>Count an order when it is<select id="basis">${Object.entries(Core.BASIS).map(([v, t]) => `<option value="${v}" ${ui.basis === v ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label></div><div id="report"></div></section></div>`;
   }
+  // On a narrow screen, large totals would run into each other. The figures of such a table get just small enough to fit.
+  function fitFigures() {
+    const all = [...document.querySelectorAll('.figures, #report .nums')], over = t => Math.max(...[...t.querySelectorAll('strong, td')].map(e => e.scrollWidth / e.clientWidth));
+    all.forEach(t => t.style.removeProperty('--fit'));
+    all.map(over).forEach((n, i) => { if (n > 1) all[i].style.setProperty('--fit', (1 / n - .01).toFixed(3)); });
+  }
   // Fills in the parts around the date box, so the box is never replaced while someone is typing in it.
   function drawReport() {
     const r = current(), year = r.columns.find(k => k.key === 'year'), past = r.lines.slice(0, 100);
@@ -1024,6 +1031,7 @@ const sampleGoals = today => {
     $('figures').innerHTML = r.lines.length ? `<div class="figures"><div><span>Tonnes</span><strong>${tonnes(r.total.tonnes)}</strong><span>${versus('tonnes')}</span></div><div><span>Bags</span><strong>${num(r.total.bags)}</strong><span>${versus('bags')}</span></div><div><span>Value</span><strong>${bigRs(r.total.value)}</strong><span>${versus('value')}</span></div><div><span>Orders</span><strong>${num(r.orders)}</strong></div></div>` : `<p class="none">No orders were ${Core.BASIS[ui.basis]} in this period.</p>`;
     $('report').innerHTML = `${r.products.length ? Core.tables(r).map(tableHtml).join('') : ''}
       ${past.length ? `<details><summary>See the orders behind these numbers</summary>${r.lines.length > past.length ? `<p class="tip">The latest ${past.length} of ${num(r.lines.length)} lines. The Excel file has all of them.</p>` : ''}<div class="scroll"><table><thead><tr><th>No.</th><th>Date</th><th>Dealer</th><th>Product</th><th class="n">Bags</th><th class="n">Tonnes</th><th class="n">Value</th></tr></thead><tbody>${past.map(l => `<tr><td>${l.no}</td><td>${show(l.date)}</td><td>${esc(l.dealer)}</td><td>${esc(l.product)}</td><td class="n">${num(l.bags)}</td><td class="n">${tonnes(l.tonnes)}</td><td class="n">${rs(l.value)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
+    fitFigures();
   }
 
   /* ----- lists ----- */
@@ -1348,6 +1356,7 @@ const sampleGoals = today => {
   });
   view.addEventListener('mouseover', e => { const chart = view.querySelector('.chart'); if (chart) sayMonth((e.target.closest('.col')?.firstChild ?? chart.querySelector(':checked')).value); });
   addEventListener('hashchange', () => { ui.month = null; draw(); scrollTo(0, 0); });
+  addEventListener('resize', () => { if (page() === 'reports') fitFigures(); });
   // Saved in another tab: take it over at once, so a form that is open here cannot overwrite it. The page behind the form follows when it closes.
   addEventListener('storage', e => { const s = e.key === KEY && checked(e.newValue); if (!s || !db) return; use(s); if (dlg.open) behind = true; else draw(); });
   dlg.addEventListener('close', () => { if (behind) { behind = false; draw(); } });

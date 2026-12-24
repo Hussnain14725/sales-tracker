@@ -164,8 +164,8 @@ class Browser:
         return self.js(f"document.querySelector({json.dumps(selector)})?.innerText")
 
     def downloaded(self, ending):
-        found = wait_for(lambda: [f for f in self.downloads.iterdir() if f.name.endswith(ending) and f.stat().st_size], f"a {ending} file")
-        return found[0]
+        """The saved file, once it can be read: Chrome or the virus scanner may keep it closed for a moment."""
+        return wait_for(lambda: next((f for f in self.downloads.iterdir() if f.name.endswith(ending) and f.read_bytes()), None), f"a {ending} file")
 
     def close(self):
         try:

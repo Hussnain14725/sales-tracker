@@ -8,7 +8,7 @@ from conftest import wait_for
 ORDER = "[...document.querySelectorAll('.orders li')]"
 OUTSIDE = """[...document.querySelectorAll('body *')].filter(e => { const r = e.getBoundingClientRect();
     return r.width && (r.right > innerWidth + 1 || r.left < -1) && !e.closest('.scroll, .sr') }).map(e => e.outerHTML.slice(0, 90))"""
-CUT = """[...document.querySelectorAll('nav a, .nums th, .nums td, .figures strong, .tabs button, .rows b, .criteria span, .say *, .ring b, .much b, .scale span, .col .name:not(:has(small)), .col small, #sample')]
+CUT = """[...document.querySelectorAll('nav a, #new-order, .nums th, .nums td, .figures strong, .tabs button, .rows b, .criteria span, .say *, .ring b, .much b, .scale span, .col .name:not(:has(small)), .col small, #sample')]
     .filter(e => !e.matches('.sr') && e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)"""
 NO_STORAGE = "Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });"
 NO_DATABASE = "Object.defineProperty(window, 'indexedDB', { value: undefined });"
@@ -392,9 +392,11 @@ def test_works_when_the_browser_will_not_save(app):
     assert "× 12" in app.text(".orders li")
 
 
-@pytest.mark.parametrize("width", [320, 360, 414, 700, 1024, 1440])
-def test_nothing_is_cut_off_at_any_width(app, width):
+@pytest.mark.parametrize("width, letters", [(320, ""), (360, ""), (414, ""), (700, ""), (1024, ""), (1440, ""), (320, "Verdana"), (360, "Verdana"), (900, "Verdana")])
+def test_nothing_is_cut_off_at_any_width(app, width, letters):
+    """Every phone brings its own letters. The page has to have room for wide ones too."""
     app.size(width)
+    app.js(f"document.body.style.fontFamily = {json.dumps(letters)}")
     for page in ("dashboard", "orders", "reports", "lists"):
         app.go(page)
         assert app.js(OUTSIDE) == [], page
@@ -432,6 +434,15 @@ def test_thirty_times_larger_sales_fit_too(app, width):
     for page in ("dashboard", "orders", "reports", "lists"):
         app.go(page)
         assert app.js(OUTSIDE) == [] and app.js(CUT) == [], page
+    app.go("reports")
+    for kind in ("day", "week", "month", "year", "five"):
+        app.click(f"#kind-{kind}")
+        assert app.js(OUTSIDE) == [] and app.js(CUT) == [], kind
+    app.size(300)
+    wait_for(lambda: app.js(CUT) == [], "the figures to fit again after the screen got narrower", 2)
+    assert app.js("Math.min(...[...document.querySelectorAll('.nums td')].map(e => parseFloat(getComputedStyle(e).fontSize)))") >= 11
+    app.size(1280)
+    wait_for(lambda: app.js("getComputedStyle(document.querySelector('.nums td')).fontSize") == "16px", "the figures to grow back", 2)
 
 
 @pytest.mark.parametrize("page, opener", [("orders", "#new-order"), ("orders", "#next-553"), ("lists", "#add-product"), ("dashboard", "#set-criteria")])
