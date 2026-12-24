@@ -306,6 +306,26 @@ def test_dashboard_matches_a_separate_calculation(app, basis, unit):
                 assert q["amount"] == pytest.approx(before[2].get(name[q["dealer"]["id"]], 0))
 
 
+@pytest.mark.parametrize("basis", ["ordered", "approved", "dispatched"])
+def test_months_and_dealers_match_a_separate_calculation(app, basis):
+    db = sample(app)
+    for day, first in (("2026-12-24", "2026-01-01"), ("2026-02-28", "2025-03-01")):
+        for unit, size in (("tonnes", lambda t: t["tonnes"]), ("value", lambda t: t["value"] / 1e6)):
+            months = app.js(f"Core.months(sampleData('2026-12-24'), '{basis}', '{day}', '{unit}')")
+            assert (len(months), months[0]["from"], months[-1]["from"]) == (12, first, f"{day[:7]}-01")
+            for month in months:
+                for key, back in (("now", 0), ("before", 1)):
+                    start = f"{int(month['from'][:4]) - back}{month['from'][4:]}"
+                    end = ((d(f"{start[:7]}-28") + 4 * DAY).replace(day=1) - DAY).isoformat()
+                    assert month[key] == pytest.approx(size(expected(db, basis, start, end)[0])), (start, unit)
+    this_year, last_year = (expected(db, basis, f"{y}-01-01", f"{y}-12-24")[2] for y in (2026, 2025))
+    for dealer in db["dealers"]:
+        seen = core(app, f"dealer(sampleData('2026-12-24'), '{dealer['id']}', '{basis}', '2026-12-24')")
+        theirs, name = [o for o in db["orders"] if o["dealer"] == dealer["id"]], f"{dealer['name']}, {dealer['town']}"
+        assert seen["orders"] == theirs and seen["last"] == max(theirs, key=lambda o: (o["date"], o["no"]))
+        assert (seen["now"]["tonnes"], seen["before"]["tonnes"]) == pytest.approx((this_year[name], last_year[name]))
+
+
 @pytest.mark.parametrize("day, month_left, month_pace, week_left, week_pace, week_goal", [
     ("2026-12-01", 31, 1 / 31, 6, 2 / 7, 310 * 7 / 31),
     ("2026-12-24", 8, 24 / 31, 4, 4 / 7, 310 * 7 / 31),
@@ -316,6 +336,7 @@ def test_days_left_and_steady_pace(app, day, month_left, month_pace, week_left, 
     db = {"version": 1, "sample": False, "headOffice": "", "nextNo": 1, "products": [], "dealers": [], "orders": [], "targets": {day[:7]: {"unit": "tonnes", "month": 310, "week": None}}, "champion": [], "counts": {}}
     seen = dashboard(app, db, "approved", day)
     assert (seen["month"]["left"], seen["month"]["pace"]) == (month_left, pytest.approx(month_pace))
+    assert seen["month"]["dawn"] == pytest.approx(month_pace - week_goal / 310 / 7), "one day's share less than tonight"
     assert (seen["week"]["left"], seen["week"]["pace"], seen["week"]["goal"]) == (week_left, pytest.approx(week_pace), pytest.approx(week_goal))
     db["targets"][day[:7]]["week"] = 25
     assert dashboard(app, db, "approved", day)["week"]["goal"] == 25

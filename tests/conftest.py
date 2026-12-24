@@ -118,14 +118,24 @@ class Browser:
         self.send("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=width < 600)
         self.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark" if dark else "light"}])
 
-    def click(self, selector):
-        """Click the middle of the element, and fail if something else is covering it."""
-        spot = self.js(f"""(() => {{ const e = document.querySelector({json.dumps(selector)}); if (!e) return 'missing';
+    def middle(self, selector):
+        """Where the middle of the element is, once a form has stopped moving. Fails if something else is covering it."""
+        spot = self.js(f"""(async () => {{ await Promise.all([...document.querySelectorAll('dialog')].flatMap(d => d.getAnimations()).map(a => a.finished));
+            const e = document.querySelector({json.dumps(selector)}); if (!e) return 'missing';
             if (e.disabled) return 'disabled'; e.scrollIntoView({{ block: 'center' }}); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
             const top = document.elementFromPoint(x, y); return e.contains(top) ? [x, y] : 'covered by ' + top?.outerHTML.slice(0, 80); }})()""")
         assert isinstance(spot, list), f"{selector} is {spot}"
+        return spot
+
+    def click(self, selector):
+        x, y = self.middle(selector)
         for kind in ("mousePressed", "mouseReleased"):
-            self.send("Input.dispatchMouseEvent", type=kind, x=spot[0], y=spot[1], button="left", clickCount=1)
+            self.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+
+    def point(self, selector):
+        """Move the mouse there without clicking."""
+        x, y = self.middle(selector)
+        self.send("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
 
     def go(self, page):
         self.click(f"nav a[href='#{page}']")
